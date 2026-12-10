@@ -44,12 +44,11 @@ public interface EventMapRepository extends Repository<EventOccurrence, Long> {
               and occurrence.startsAt > :now
               and occurrence.capacity > occurrence.reservedSpots
               and location.isActive = true
-              and city.isActive = true
               and location.latitude between -90 and 90
               and location.longitude between -180 and 180
             """;
 
-    @Query(PROJECTION + VISIBLE_LOCATIONS + " and occurrence.id in :ids")
+    @Query(PROJECTION + VISIBLE_LOCATIONS + " and city.isActive = true and occurrence.id in :ids")
     java.util.List<EventMapPointResponse> findTravelDestinations(@Param("now") Instant now, @Param("ids") java.util.List<Long> ids);
 
     @Query(

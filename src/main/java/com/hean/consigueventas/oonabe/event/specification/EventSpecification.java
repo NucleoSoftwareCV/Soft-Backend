@@ -38,7 +38,7 @@ public final class EventSpecification {
             EventFilterRequest filter,
             Sort.Direction startsAtDirection,
             Instant now) {
-        Specification<Event> spec = isPublished();
+        Specification<Event> spec = isPublished().and(hasProgrammedOccurrenceBetween(now, null));
 
         if (hasText(filter.search())) {
             spec = spec.and(titleOrSummaryContains(filter.search()));
@@ -78,7 +78,7 @@ public final class EventSpecification {
             spec = spec.and(hasSpecialist(filter.specialistId()));
         }
         if (startsAtDirection != null) {
-            spec = spec.and(orderByNextProgrammedOccurrence(startsAtDirection));
+            spec = spec.and(orderByNextProgrammedOccurrence(startsAtDirection, now));
         }
         if (filter.mood() != null) {
             spec = spec.and(hasMood(filter.mood()));

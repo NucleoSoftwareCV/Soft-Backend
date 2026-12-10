@@ -367,6 +367,7 @@ public class EventService {
     public Page<EventCardResponse> getSimilarEvents(Long id, Pageable pageable) {
         Event event = getEventOrThrow(id);
         Specification<Event> spec = EventSpecification.isPublished()
+                .and(EventSpecification.hasProgrammedOccurrenceBetween(clock.instant(), null))
                 .and(EventSpecification.excludeEvent(event.getId()))
                 .and(EventSpecification.hasCategory(event.getCategory().getId()))
                 .and(EventSpecification.hasDifferentSpecialist(event.getSpecialist().getId()))
@@ -379,6 +380,7 @@ public class EventService {
     public Page<EventCardResponse> getOrganizerEvents(Long id, Pageable pageable) {
         Event event = getEventOrThrow(id);
         Specification<Event> spec = EventSpecification.isPublished()
+                .and(EventSpecification.hasProgrammedOccurrenceBetween(clock.instant(), null))
                 .and(EventSpecification.excludeEvent(event.getId()))
                 .and(EventSpecification.hasSpecialist(event.getSpecialist().getId()))
                 .and(orderByStartsAtIfRequested(pageable));
