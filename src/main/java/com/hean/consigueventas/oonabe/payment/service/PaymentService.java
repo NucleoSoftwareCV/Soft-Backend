@@ -1,5 +1,7 @@
 package com.hean.consigueventas.oonabe.payment.service;
 
+import com.hean.consigueventas.oonabe.campaign.dto.CampaignDtos.EntrySummary;
+import com.hean.consigueventas.oonabe.campaign.service.CampaignEntryService;
 import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
 import com.hean.consigueventas.oonabe.common.enums.PurchaseItemType;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
@@ -8,6 +10,8 @@ import com.hean.consigueventas.oonabe.event.entity.Event;
 import com.hean.consigueventas.oonabe.event.entity.EventOccurrence;
 import com.hean.consigueventas.oonabe.event.repository.EventOccurrenceRepository;
 import com.hean.consigueventas.oonabe.event.repository.EventRepository;
+import com.hean.consigueventas.oonabe.notification.domain.NotificationType;
+import com.hean.consigueventas.oonabe.notification.service.NotificationService;
 import com.hean.consigueventas.oonabe.oneToOneSession.entity.OneToOneService;
 import com.hean.consigueventas.oonabe.oneToOneSession.repository.OneToOneServiceRepository;
 import com.hean.consigueventas.oonabe.payment.domain.DigitalReceiptStatus;
@@ -23,12 +27,19 @@ import com.hean.consigueventas.oonabe.payment.repository.PaymentRepository;
 import com.hean.consigueventas.oonabe.payment.repository.PurchaseOrderItemRepository;
 import com.hean.consigueventas.oonabe.payment.repository.PurchaseOrderRepository;
 import com.hean.consigueventas.oonabe.profileCliente.entity.CustomerProfile;
-import com.hean.consigueventas.oonabe.profileProfesional.entity.SpecialistProfile;
+import com.hean.consigueventas.oonabe.user.entity.User;
 import com.hean.consigueventas.oonabe.user.repository.TemporaryCustomerProfileRepository;
+import com.hean.consigueventas.oonabe.user.repository.UserRepository;
 import com.hean.consigueventas.oonabe.booking.entity.EventBooking;
+import com.hean.consigueventas.oonabe.booking.entity.SessionBooking;
+import com.hean.consigueventas.oonabe.booking.repository.SessionBookingRepository;
+import com.hean.consigueventas.oonabe.booking.exception.BookingConflictException;
 import com.hean.consigueventas.oonabe.booking.entity.EventAttendee;
 import com.hean.consigueventas.oonabe.booking.repository.EventBookingRepository;
 import com.hean.consigueventas.oonabe.booking.repository.EventAttendeeRepository;
+import com.hean.consigueventas.oonabe.booking.repository.BookingStatusHistoryRepository;
+import com.hean.consigueventas.oonabe.booking.entity.BookingStatusHistory;
+import com.hean.consigueventas.oonabe.booking.service.BookingTransitions;
 import com.hean.consigueventas.oonabe.common.enums.BookingStatus;
 import com.hean.consigueventas.oonabe.common.enums.AttendanceStatus;
 import lombok.RequiredArgsConstructor;
@@ -36,33 +47,78 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.BinaryOperator;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
+
+    /** Una fecha admite una sola reserva activa por cliente; las canceladas permiten volver a solicitar. */
+    private static final Set<BookingStatus> ACTIVE =
+            Set.of(BookingStatus.PENDIENTE, BookingStatus.ACEPTADA, BookingStatus.CONFIRMADA);
 
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final PurchaseOrderItemRepository purchaseOrderItemRepository;
     private final PaymentRepository paymentRepository;
     private final DigitalReceiptRepository digitalReceiptRepository;
     private final TemporaryCustomerProfileRepository customerProfileRepository;
+    private final UserRepository userRepository;
     private final EventOccurrenceRepository eventOccurrenceRepository;
     private final EventRepository eventRepository;
     private final OneToOneServiceRepository oneToOneServiceRepository;
     private final EventBookingRepository eventBookingRepository;
+    private final SessionBookingRepository sessionBookingRepository;
     private final EventAttendeeRepository eventAttendeeRepository;
+    private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
+    private final CampaignEntryService campaignEntryService;
+    private final BookingTransitions bookingTransitions;
+    private final NotificationService notificationService;
+    private final Clock clock;
+
+    /**
+     * Las cuentas creadas fuera del registro (semillas, administración) no tienen perfil de cliente;
+     * se crea al reservar por primera vez para no bloquear la solicitud.
+     */
+    private CustomerProfile findOrCreateCustomerProfile(Long userId, String billingName) {
+        User user = userRepository.findLockedById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado: " + userId));
+        return customerProfileRepository.findByUserId(userId)
+                .orElseGet(() -> createCustomerProfile(user, billingName));
+    }
+
+    private CustomerProfile createCustomerProfile(User user, String billingName) {
+        String fullName = billingName == null || billingName.isBlank() ? user.getUsername() : billingName.trim();
+        if (fullName == null || fullName.isBlank()) {
+            String email = user.getEmail();
+            int separator = email.indexOf('@');
+            fullName = separator > 0 ? email.substring(0, separator) : email;
+        }
+        int space = fullName.indexOf(' ');
+        String firstName = space > 0 ? fullName.substring(0, space) : fullName;
+        String lastName = space > 0 ? fullName.substring(space + 1).trim() : "";
+        if (firstName.length() > 100 || lastName.length() > 100) {
+            throw new IllegalArgumentException("El nombre y los apellidos no pueden superar 100 caracteres cada uno.");
+        }
+        CustomerProfile profile = new CustomerProfile();
+        profile.setUser(user);
+        profile.setFirstNames(firstName);
+        profile.setLastNames(lastName);
+        return customerProfileRepository.save(profile);
+    }
 
     @Transactional
     public CheckoutResponseDto createOrder(Long customerUserId, CheckoutRequestDto checkoutRequest) {
         CustomerProfile customer = customerProfileRepository.findByUserId(customerUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("Perfil de cliente no encontrado para el usuario: " + customerUserId));
+                .orElseGet(() -> findOrCreateCustomerProfile(customerUserId, checkoutRequest.getBillingName()));
 
         PurchaseOrder order = new PurchaseOrder();
         order.setCode("ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -71,13 +127,20 @@ public class PaymentService {
         order.setSubtotal(BigDecimal.ZERO);
         order.setTotalDiscount(BigDecimal.ZERO);
         order.setTotalAmount(BigDecimal.ZERO);
-        order.setCurrency("EUR");
-        order.setExpiresAt(Instant.now().plus(Duration.ofMinutes(15)));
+        // Sin vencimiento al crear: la solicitud espera la aceptación del profesional y el plazo
+        // de pago empieza al aceptarla (ver ProfessionalBookingService).
+        order.setCurrency("PEN");
 
         order = purchaseOrderRepository.save(order);
 
         List<CheckoutResponseItemDto> responseItems = new ArrayList<>();
         BigDecimal totalSubtotal = BigDecimal.ZERO;
+
+        // Hold occurrence locks in a deterministic order for the entire checkout.
+        checkoutRequest.getItems().stream()
+                .filter(i -> i.getItemType() == PurchaseItemType.EVENTO)
+                .map(CheckoutItemDto::getReferenceId).distinct().sorted()
+                .forEach(id -> eventOccurrenceRepository.findLockedById(id));
 
         for (CheckoutItemDto itemDto : checkoutRequest.getItems()) {
             PurchaseOrderItem item = new PurchaseOrderItem();
@@ -93,21 +156,21 @@ public class PaymentService {
                     Event event = occurrence.getEvent();
                     item.setUnitPrice(event.getPriceFrom() != null ? event.getPriceFrom() : BigDecimal.ZERO);
                     item.setDescription("Entrada para evento: " + event.getTitle());
-                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "EUR");
+                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "PEN");
                 } else {
                     // Fallback directo a Event
                     Event event = eventRepository.findById(itemDto.getReferenceId())
                             .orElseThrow(() -> new ResourceNotFoundException("No se encontró el evento u ocurrencia con ID: " + itemDto.getReferenceId()));
                     item.setUnitPrice(event.getPriceFrom() != null ? event.getPriceFrom() : BigDecimal.ZERO);
                     item.setDescription("Entrada para evento: " + event.getTitle());
-                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "EUR");
+                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "PEN");
                 }
             } else if (itemDto.getItemType() == PurchaseItemType.SESION) {
                 OneToOneService service = oneToOneServiceRepository.findById(itemDto.getReferenceId())
                         .orElseThrow(() -> new ResourceNotFoundException("No se encontró la sesión 1:1 con ID: " + itemDto.getReferenceId()));
                 item.setUnitPrice(service.getPrice() != null ? service.getPrice() : BigDecimal.ZERO);
                 item.setDescription("Sesión 1:1: " + service.getTitle());
-                order.setCurrency(service.getCurrency() != null ? service.getCurrency() : "EUR");
+                order.setCurrency(service.getCurrency() != null ? service.getCurrency() : "PEN");
             } else {
                 throw new BusinessLogicException("Tipo de ítem no válido: " + itemDto.getItemType());
             }
@@ -121,6 +184,9 @@ public class PaymentService {
                     if (occurrence.getStatus() != EventOccurrenceStatus.PROGRAMADA
                             || !occurrence.getStartsAt().isAfter(Instant.now())) {
                         throw new BusinessLogicException("Esta fecha ya no está disponible para reservar.");
+                    }
+                    if (eventBookingRepository.existsByCustomerIdAndOccurrenceIdAndStatusIn(customer.getId(), occurrence.getId(), ACTIVE)) {
+                        throw new BookingConflictException("Ya tienes una reserva activa para esta fecha.");
                     }
                     if (occurrence.getReservedSpots() + item.getQuantity() > occurrence.getCapacity()) {
                         throw new BusinessLogicException("No hay suficientes plazas disponibles para la sesión elegida.");
@@ -139,7 +205,11 @@ public class PaymentService {
                     booking.setCurrency(order.getCurrency());
                     booking.setStatus(BookingStatus.PENDIENTE);
                     booking.setCreatedAt(Instant.now());
+                    // Sin respuesta del profesional, la plaza se retiene hasta que empiece el evento.
+                    booking.setExpiresAt(occurrence.getStartsAt());
                     eventBookingRepository.save(booking);
+                    notificationService.notifyCustomer(booking, NotificationType.SOLICITUD_ENVIADA);
+                    notificationService.notifyProfessional(booking, NotificationType.NUEVA_SOLICITUD);
 
                     if (itemDto.getAttendees() != null && !itemDto.getAttendees().isEmpty()) {
                         for (com.hean.consigueventas.oonabe.payment.dto.AttendeeDto attendeeDto : itemDto.getAttendees()) {
@@ -194,10 +264,62 @@ public class PaymentService {
         return response;
     }
 
+    /**
+     * Orden de pago de una cita 1:1 aceptada por el profesional. Se paga igual que una reserva de evento
+     * (Visa o Yape) y al aprobarse el pago la cita queda confirmada.
+     */
+    @Transactional
+    public PurchaseOrderItem openAppointmentOrder(SessionBooking booking) {
+        PurchaseOrder order = new PurchaseOrder();
+        order.setCode("ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        order.setCustomer(booking.getCustomer());
+        order.setStatus(PurchaseOrderStatus.ABIERTA);
+        order.setSubtotal(booking.getPrice());
+        order.setTotalDiscount(BigDecimal.ZERO);
+        order.setTotalAmount(booking.getPrice());
+        order.setCurrency(booking.getCurrency() != null ? booking.getCurrency() : "PEN");
+        order = purchaseOrderRepository.save(order);
+
+        PurchaseOrderItem item = new PurchaseOrderItem();
+        item.setOrder(order);
+        item.setItemType(PurchaseItemType.SESION);
+        item.setReferenceId(booking.getService().getId());
+        item.setQuantity((short) 1);
+        item.setUnitPrice(booking.getPrice());
+        item.setTotalAmount(booking.getPrice());
+        item.setDescription("Sesión 1:1: " + booking.getService().getTitle());
+        return purchaseOrderItemRepository.save(item);
+    }
+
     @Transactional
     public PaymentResponseDto processPayment(String orderCode, PaymentProcessRequestDto request) {
-        PurchaseOrder order = purchaseOrderRepository.findByCode(orderCode)
+        PurchaseOrder order = purchaseOrderRepository.findLockedByCode(orderCode)
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la orden con código: " + orderCode));
+
+        List<SessionBooking> orderAppointments = sessionBookingRepository.findLockedByOrderId(order.getId());
+        if (orderAppointments.stream().anyMatch(b -> b.getStatus() == BookingStatus.CANCELADA)) {
+            throw new BookingConflictException("La cita fue cancelada y su orden ya no se puede pagar.");
+        }
+        if (orderAppointments.stream().anyMatch(b -> b.getStatus() != BookingStatus.ACEPTADA)
+                && order.getStatus() == PurchaseOrderStatus.ABIERTA) {
+            throw new BookingConflictException("El profesional aún no ha aceptado la cita.");
+        }
+        if (orderAppointments.stream().anyMatch(b -> b.getExpiresAt() != null
+                && b.getExpiresAt().isBefore(clock.instant()))) {
+            throw new BookingConflictException("El plazo de pago de la cita ha vencido.");
+        }
+
+        List<EventBooking> orderBookings = eventBookingRepository.findLockedByOrderId(order.getId());
+        orderBookings.stream().map(b -> b.getOccurrence().getId()).distinct().sorted()
+                .forEach(id -> eventOccurrenceRepository.findLockedById(id));
+        if (order.getStatus() == PurchaseOrderStatus.CANCELADA
+                && orderBookings.stream().anyMatch(b -> b.getStatus() == BookingStatus.CANCELADA)) {
+            throw new BookingConflictException("La reserva fue cancelada y su orden ya no se puede pagar.");
+        }
+        Set<Long> rejectedItemIds = orderBookings.stream()
+                .filter(b -> b.getStatus() == BookingStatus.CANCELADA && b.getOrderItem() != null)
+                .map(b -> b.getOrderItem().getId())
+                .collect(Collectors.toSet());
 
         if (order.getStatus() != PurchaseOrderStatus.ABIERTA) {
             throw new BusinessLogicException("La orden de compra ya no está abierta. Estado actual: " + order.getStatus());
@@ -209,6 +331,15 @@ public class PaymentService {
             throw new BusinessLogicException("La orden de compra ha expirado.");
         }
 
+        if (orderBookings.stream().anyMatch(b -> b.getStatus() == BookingStatus.PENDIENTE)) {
+            throw new BookingConflictException("El profesional aún no ha aceptado la reserva.");
+        }
+        Instant now = clock.instant();
+        if (orderBookings.stream().anyMatch(b -> b.getStatus() == BookingStatus.ACEPTADA
+                && b.getExpiresAt() != null && b.getExpiresAt().isBefore(now))) {
+            throw new BookingConflictException("El plazo de pago de la reserva ha vencido.");
+        }
+
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setProvider(request.getMethod().toUpperCase());
@@ -218,9 +349,7 @@ public class PaymentService {
         boolean approved = false;
         String errorMessage = null;
 
-        if (request.getMethod().equalsIgnoreCase("WHATSAPP")) {
-            throw new BusinessLogicException("El flujo de WhatsApp no requiere procesamiento de pago en el backend. Use el endpoint correspondiente.");
-        } else if (request.getMethod().equalsIgnoreCase("YAPE")) {
+        if (request.getMethod().equalsIgnoreCase("YAPE")) {
             String phone = request.getYapePhoneNumber();
             String otp = request.getYapeOtp();
             if (phone == null || phone.replaceAll("[^0-9]", "").length() != 9 || otp == null || otp.replaceAll("[^0-9]", "").length() != 6) {
@@ -258,21 +387,30 @@ public class PaymentService {
             receipt.setCustomerName(order.getCustomer().getFirstNames() + " " + order.getCustomer().getLastNames());
             receipt.setCustomerEmail(order.getCustomer().getUser().getEmail());
 
-            List<PurchaseOrderItem> items = purchaseOrderItemRepository.findAll().stream()
-                    .filter(i -> i.getOrder().getId().equals(order.getId()))
+            // Rejected bookings were already removed from the order total; they are neither confirmed nor billed.
+            List<PurchaseOrderItem> items = purchaseOrderItemRepository.findByOrderIdOrderByIdAsc(order.getId()).stream()
+                    .filter(i -> !rejectedItemIds.contains(i.getId()))
                     .toList();
 
-            for (PurchaseOrderItem item : items) {
-                if (item.getItemType() == PurchaseItemType.EVENTO) {
-                    List<EventBooking> bookings = eventBookingRepository.findAll().stream()
-                            .filter(b -> b.getOrderItem() != null && b.getOrderItem().getId().equals(item.getId()))
-                            .toList();
-                    for (EventBooking booking : bookings) {
-                        booking.setStatus(BookingStatus.CONFIRMADA);
-                        eventBookingRepository.save(booking);
-                    }
-                }
+            List<EventBooking> confirmedBookings = new ArrayList<>();
+            for (EventBooking booking : orderBookings) {
+                if (booking.getStatus() != BookingStatus.ACEPTADA) continue;
+                booking.setExpiresAt(null);
+                bookingTransitions.changeStatus(booking, BookingStatus.CONFIRMADA, order.getCustomer().getUser(), null, now);
+                eventBookingRepository.save(booking);
+                confirmedBookings.add(booking);
+                notificationService.notifyCustomer(booking, NotificationType.RESERVA_CONFIRMADA);
+                notificationService.notifyProfessional(booking, NotificationType.PAGO_COMPLETADO);
             }
+            for (SessionBooking appointment : orderAppointments) {
+                appointment.setStatus(BookingStatus.CONFIRMADA);
+                appointment.setExpiresAt(null);
+                notificationService.notifyCustomer(appointment, NotificationType.CITA_PAGO_CONFIRMADO);
+                notificationService.notifyProfessional(appointment, NotificationType.CITA_PAGO_COMPLETADO);
+            }
+            // Same transaction as the payment: an entry exists only if the payment is committed.
+            List<EntrySummary> campaignEntries =
+                    campaignEntryService.registerForConfirmedBookings(confirmedBookings, order.getPaidAt());
 
             StringBuilder descBuilder = new StringBuilder("Compra en Oona:\n");
             for (PurchaseOrderItem item : items) {
@@ -286,7 +424,7 @@ public class PaymentService {
 
             digitalReceiptRepository.save(receipt);
 
-            return new PaymentResponseDto("APROBADO", payment.getExternalReference(), null);
+            return new PaymentResponseDto("APROBADO", payment.getExternalReference(), null, campaignEntries);
         } else {
             payment.setStatus(PaymentStatus.RECHAZADO);
             payment.setErrorMessage(errorMessage);
@@ -294,56 +432,6 @@ public class PaymentService {
 
             return new PaymentResponseDto("RECHAZADO", null, errorMessage);
         }
-    }
-
-    @Transactional(readOnly = true)
-    public WhatsAppRedirectDto generateWhatsAppLink(String orderCode) {
-        PurchaseOrder order = purchaseOrderRepository.findByCode(orderCode)
-                .orElseThrow(() -> new ResourceNotFoundException("No se encontró la orden con código: " + orderCode));
-
-        List<PurchaseOrderItem> items = purchaseOrderItemRepository.findAll().stream()
-                .filter(i -> i.getOrder().getId().equals(order.getId()))
-                .toList();
-
-        if (items.isEmpty()) {
-            throw new BusinessLogicException("La orden de compra no contiene ítems.");
-        }
-
-        PurchaseOrderItem firstItem = items.getFirst();
-        SpecialistProfile specialist = null;
-
-        if (firstItem.getItemType() == PurchaseItemType.EVENTO) {
-            EventOccurrence occurrence = eventOccurrenceRepository.findById(firstItem.getReferenceId()).orElse(null);
-            if (occurrence != null) {
-                specialist = occurrence.getEvent().getSpecialist();
-            } else {
-                Event event = eventRepository.findById(firstItem.getReferenceId()).orElse(null);
-                if (event != null) {
-                    specialist = event.getSpecialist();
-                }
-            }
-        } else if (firstItem.getItemType() == PurchaseItemType.SESION) {
-            OneToOneService service = oneToOneServiceRepository.findById(firstItem.getReferenceId()).orElse(null);
-            if (service != null) {
-                specialist = service.getSpecialist();
-            }
-        }
-
-        String phone = "+51999999999"; // Fallback por defecto si no hay número registrado
-        if (specialist != null && specialist.getWhatsappPhone() != null && !specialist.getWhatsappPhone().isBlank()) {
-            phone = specialist.getWhatsappPhone();
-        }
-
-        // Limpiar el teléfono para que solo tenga dígitos para wa.me/
-        String cleanPhone = phone.replaceAll("[^0-9]", "");
-
-        String message = "Hola, me interesa adquirir entradas para " + firstItem.getDescription() + 
-                " en Oona. El código de mi orden de compra es " + order.getCode() + ". ¿Cómo coordinamos el pago?";
-        
-        String encodedMessage = URLEncoder.encode(message, StandardCharsets.UTF_8);
-        String redirectUrl = "https://wa.me/" + cleanPhone + "?text=" + encodedMessage;
-
-        return new WhatsAppRedirectDto(redirectUrl);
     }
 
     @Transactional(readOnly = true)
@@ -365,17 +453,33 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public List<MyBookingResponseDto> getMyBookings(Long userId) {
-        return eventBookingRepository.findByCustomer_User_IdOrderByCreatedAtDesc(userId).stream()
-                .map(this::toMyBookingResponse)
+        List<EventBooking> bookings = eventBookingRepository.findByCustomer_User_IdOrderByCreatedAtDesc(userId);
+        List<Long> cancelledIds = bookings.stream()
+                .filter(b -> b.getStatus() == BookingStatus.CANCELADA)
+                .map(EventBooking::getId)
+                .toList();
+        // Latest cancellation entry per booking: who cancelled it and why.
+        Map<Long, BookingStatusHistory> cancellations = cancelledIds.isEmpty() ? Map.of()
+                : bookingStatusHistoryRepository.findByBookingTypeAndNewStatusAndBookingIdIn(
+                        PurchaseItemType.EVENTO, BookingStatus.CANCELADA.name(), cancelledIds).stream()
+                .collect(Collectors.toMap(BookingStatusHistory::getBookingId, h -> h,
+                        BinaryOperator.maxBy(Comparator.comparing(BookingStatusHistory::getCreatedAt))));
+        return bookings.stream()
+                .map(b -> toMyBookingResponse(b, cancellations.get(b.getId()), userId))
                 .toList();
     }
 
-    private MyBookingResponseDto toMyBookingResponse(EventBooking booking) {
+    private MyBookingResponseDto toMyBookingResponse(EventBooking booking, BookingStatusHistory cancellation, Long userId) {
         EventOccurrence occurrence = booking.getOccurrence();
         Event event = occurrence.getEvent();
 
         MyBookingResponseDto dto = new MyBookingResponseDto();
         dto.setCode(booking.getCode());
+        if (booking.getOrderItem() != null) {
+            dto.setOrderCode(booking.getOrderItem().getOrder().getCode());
+        }
+        dto.setOccurrenceId(occurrence.getId());
+        dto.setPaymentDeadline(booking.getStatus() == BookingStatus.ACEPTADA ? booking.getExpiresAt() : null);
         dto.setStatus(booking.getStatus());
         dto.setQuantity(booking.getQuantity());
         dto.setTotalAmount(booking.getTotalAmount());
@@ -390,6 +494,11 @@ public class PaymentService {
             dto.setCityName(occurrence.getLocation().getCity() != null
                     ? occurrence.getLocation().getCity().getName()
                     : null);
+        }
+        if (cancellation != null) {
+            dto.setCancelledAt(booking.getCancelledAt() != null ? booking.getCancelledAt() : cancellation.getCreatedAt());
+            dto.setCancellationCause(BookingTransitions.cancellationCause(cancellation, userId));
+            dto.setCancellationReason(cancellation.getReason());
         }
         return dto;
     }

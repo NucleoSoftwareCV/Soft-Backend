@@ -2,6 +2,7 @@ package com.hean.consigueventas.oonabe.event.entity;
 
 import com.hean.consigueventas.oonabe.category.entity.Category;
 import com.hean.consigueventas.oonabe.common.enums.EventModality;
+import com.hean.consigueventas.oonabe.common.enums.EventMood;
 import com.hean.consigueventas.oonabe.common.enums.EventStatus;
 import com.hean.consigueventas.oonabe.common.enums.EventPaymentMethod;
 import com.hean.consigueventas.oonabe.experienceType.entity.ExperienceType;
@@ -66,7 +67,7 @@ public class Event {
     private BigDecimal priceFrom;
 
     @Column(name = "currency", nullable = false, length = 3)
-    private String currency = "EUR";
+    private String currency = "PEN";
     @Column(name = "minimum_age")
     private Short minimumAge;
 
@@ -86,10 +87,11 @@ public class Event {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method", nullable = true, length = 20)
-    private EventPaymentMethod paymentMethod = EventPaymentMethod.WHATSAPP;
+    // Todos los eventos usan el flujo interno de Oona (solicitud, aceptación, pago Visa/Yape).
+    private EventPaymentMethod paymentMethod = EventPaymentMethod.ONLINE;
 
     public EventPaymentMethod getPaymentMethod() {
-        return paymentMethod == null ? EventPaymentMethod.WHATSAPP : paymentMethod;
+        return paymentMethod == null ? EventPaymentMethod.ONLINE : paymentMethod;
     }
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -135,7 +137,11 @@ public class Event {
     @PostLoad
     void postLoad() {
         if (paymentMethod == null) {
-            paymentMethod = EventPaymentMethod.WHATSAPP;
+            paymentMethod = EventPaymentMethod.ONLINE;
         }
     }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mood", nullable = true, length = 10)
+    private EventMood mood;
 }

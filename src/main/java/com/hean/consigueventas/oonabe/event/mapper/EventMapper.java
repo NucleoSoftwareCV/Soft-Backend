@@ -1,6 +1,8 @@
 package com.hean.consigueventas.oonabe.event.mapper;
 
+import com.hean.consigueventas.oonabe.campaign.dto.CampaignBadgeResponse;
 import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
+import com.hean.consigueventas.oonabe.review.dto.response.EventRatingSummaryResponse;
 import com.hean.consigueventas.oonabe.event.dto.request.EventUpsertRequest;
 import com.hean.consigueventas.oonabe.event.dto.response.EventCardResponse;
 import com.hean.consigueventas.oonabe.event.dto.response.EventDetailResponse;
@@ -36,6 +38,7 @@ public interface EventMapper {
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "experienceType", ignore = true)
     @Mapping(target = "recurring", ignore = true)
+    @Mapping(target = "mood", ignore = true)
     Event toEntity(EventUpsertRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -49,6 +52,7 @@ public interface EventMapper {
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "experienceType", ignore = true)
     @Mapping(target = "recurring", ignore = true)
+    @Mapping(target = "mood", ignore = true)
     void updateEntity(EventUpsertRequest request, @MappingTarget Event event);
 
     @AfterMapping
@@ -62,9 +66,8 @@ public interface EventMapper {
         if (event.getWhatToBring() == null) {
             event.setWhatToBring(new ArrayList<>());
         }
-        if (event.getPaymentMethod() == null) {
-            event.setPaymentMethod(com.hean.consigueventas.oonabe.common.enums.EventPaymentMethod.WHATSAPP);
-        }
+        // WhatsApp ya no es un mecanismo de reserva: se ignora lo que envíe el cliente.
+        event.setPaymentMethod(com.hean.consigueventas.oonabe.common.enums.EventPaymentMethod.ONLINE);
     }
 
     @Mapping(target = "categoryId", source = "category.id")
@@ -83,7 +86,12 @@ public interface EventMapper {
     @Mapping(target = "isRecurring", source = "event.recurring")
     @Mapping(target = "coverImageUrl", source = "coverImageUrl")
     @Mapping(target = "images", source = "images")
-    EventDetailResponse toDetailResponse(Event event, String coverImageUrl, List<EventImageResponse> images);
+    @Mapping(target = "campaignBadges", source = "campaignBadges")
+    EventDetailResponse toDetailResponse(
+            Event event,
+            String coverImageUrl,
+            List<EventImageResponse> images,
+            List<CampaignBadgeResponse> campaignBadges);
 
     @Mapping(target = "id", source = "image.id")
     @Mapping(target = "url", source = "image.url")
@@ -104,11 +112,25 @@ public interface EventMapper {
     @Mapping(target = "endsAt", source = "occurrences", qualifiedByName = "nextEndsAt")
     @Mapping(target = "cityName", source = "occurrences", qualifiedByName = "nextCityName")
     @Mapping(target = "isRecurring", source = "event.recurring")
+    @Mapping(target = "occurrenceId", source = "occurrences", qualifiedByName = "nextOccurrenceId")
+    @Mapping(target = "mood", source = "event.mood")
+    @Mapping(target = "campaignBadges", source = "campaignBadges")
+    @Mapping(target = "averageRating", source = "rating.averageRating")
+    @Mapping(target = "reviewCount", source = "rating.reviewCount")
+    @Mapping(target = "reviewers", source = "rating.reviewers")
     EventCardResponse toCardResponse(
             Event event,
             String coverImageUrl,
             List<EventOccurrence> occurrences,
-            @Context Instant notBefore);
+            List<CampaignBadgeResponse> campaignBadges,
+            @Context Instant notBefore,
+            EventRatingSummaryResponse rating);
+
+    @Named("nextOccurrenceId")
+    default Long nextOccurrenceId(List<EventOccurrence> occurrences, @Context Instant notBefore) {
+        EventOccurrence occurrence = nextOccurrence(occurrences, notBefore);
+        return occurrence == null ? null : occurrence.getId();
+    }
 
     @Named("nextStartsAt")
     default Instant nextStartsAt(List<EventOccurrence> occurrences, @Context Instant notBefore) {
