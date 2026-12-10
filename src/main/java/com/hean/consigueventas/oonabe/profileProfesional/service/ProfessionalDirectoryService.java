@@ -113,6 +113,7 @@ public class ProfessionalDirectoryService {
             SELECT p.id, p.slug, p.public_name, p.profile_category, p.biography, p.photo_url,
                    ARRAY(SELECT t.name FROM taxonomy t WHERE t.specialist_id = p.id ORDER BY t.name) AS specialties,
                    ARRAY(SELECT c.name FROM directory_cities c WHERE c.specialist_id = p.id ORDER BY c.name) AS city_names,
+                   EXISTS (SELECT 1 FROM offerings f WHERE f.specialist_id = p.id) AS has_offerings,
                    cheapest.price, cheapest.currency, cheapest.starts_at, cheapest.type AS cheapest_type,
                    rating.average_rating, COALESCE(rating.review_count, 0) AS review_count
             FROM public_profiles p
@@ -142,7 +143,7 @@ public class ProfessionalDirectoryService {
                 .addValue("type", type).addValue("specialty", specialty)
                 .addValue("limit", size).addValue("offset", (long) page * size);
         Long total = jdbc.queryForObject(CTE + " SELECT COUNT(*) FROM filtered", params, Long.class);
-        List<Profile> profiles = jdbc.query(CTE + " SELECT * FROM filtered ORDER BY LOWER(public_name), id LIMIT :limit OFFSET :offset",
+        List<Profile> profiles = jdbc.query(CTE + " SELECT * FROM filtered ORDER BY has_offerings DESC, LOWER(public_name), id LIMIT :limit OFFSET :offset",
                 params, (rs, row) -> new Profile(rs.getLong("id"), rs.getString("slug"), rs.getString("public_name"),
                         rs.getString("profile_category"), rs.getString("biography"), rs.getString("photo_url"),
                         strings(rs, "specialties"), strings(rs, "city_names"), rs.getBigDecimal("price"),
@@ -157,7 +158,7 @@ public class ProfessionalDirectoryService {
             """,
                 params, (rs, row) -> rs.getString("name"));
         List<FeaturedService> featured = jdbc.query(CTE + """
-            SELECT f.*, p.public_name FROM catalog f JOIN filtered p ON p.id = f.specialist_id
+            SELECT f.*, p.public_name FROM offerings f JOIN filtered p ON p.id = f.specialist_id
             WHERE f.acquisitions > 0 OR f.review_count > 0
             ORDER BY f.acquisitions DESC, f.average_rating DESC NULLS LAST, f.review_count DESC,
                      f.starts_at NULLS LAST, f.type, f.id LIMIT 1
