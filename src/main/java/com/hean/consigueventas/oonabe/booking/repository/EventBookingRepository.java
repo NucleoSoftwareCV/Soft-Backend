@@ -71,6 +71,19 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, Long
             """)
     List<String> findCodesWithExpiredHolds(@Param("now") Instant now, @Param("held") Collection<BookingStatus> held);
 
+    @Query("""
+            select distinct o.code from EventBooking b join b.orderItem i join i.order o
+            where b.occurrence.id in :occurrenceIds and b.status in :statuses
+            order by o.code
+            """)
+    List<String> findOrderCodes(@Param("occurrenceIds") Collection<Long> occurrenceIds,
+            @Param("statuses") Collection<BookingStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from EventBooking b where b.occurrence.id in :occurrenceIds and b.status in :statuses order by b.id")
+    List<EventBooking> findLockedByOccurrences(@Param("occurrenceIds") Collection<Long> occurrenceIds,
+            @Param("statuses") Collection<BookingStatus> statuses);
+
     boolean existsByCustomerIdAndOccurrenceIdAndStatusIn(Long customerId, Long occurrenceId, Collection<BookingStatus> statuses);
 
     @Override
