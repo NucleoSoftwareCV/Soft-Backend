@@ -13,6 +13,7 @@ import com.hean.consigueventas.oonabe.booking.service.ClientBookingService;
 import com.hean.consigueventas.oonabe.booking.service.ExpiredOrderReleaseService;
 import com.hean.consigueventas.oonabe.booking.service.ProfessionalBookingService;
 import com.hean.consigueventas.oonabe.common.enums.BookingStatus;
+import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
 import com.hean.consigueventas.oonabe.notification.domain.NotificationType;
 import com.hean.consigueventas.oonabe.notification.dto.NotificationDtos.Item;
@@ -378,6 +379,71 @@ class UnifiedBookingFlowIntegrationTest {
         mvc.perform(patch(NOTIFICATIONS + "/me/read-all").with(user(client()))).andExpect(status().isNoContent());
         mvc.perform(get(NOTIFICATIONS + "/me/unread-count").with(user(client())))
                 .andExpect(jsonPath("$.count").value(0));
+    }
+
+    // --- Cancelación del evento o de la fecha --------------------------------------------------
+
+    private void cancelEvent() throws Exception {
+        mvc.perform(patch("/api/v1/events/" + fixture.occurrence().getEvent().getId() + "/status")
+                .with(user(principal(fixture.professional().getId(), "ROLE_PROFESSIONAL")))
+                .contentType("application/json").content("{\"status\":\"CANCELADO\"}")).andExpect(status().isOk());
+    }
+
+    @Test void cancellingTheEventCancelsAPaidBookingAndTellsTheCustomer() throws Exception {
+        String orderCode = request();
+        EventBooking booking = bookingOf(orderCode);
+        accept(booking);
+        payments.processPayment(orderCode, yape());
+
+        cancelEvent();
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELADA);
+        assertThat(fixture.occurrence().getReservedSpots()).isZero();
+        // El pago sigue registrado: es lo que permite pedir el reembolso.
+        assertThat(orders.findByCode(orderCode).orElseThrow().getStatus()).isEqualTo(PurchaseOrderStatus.PAGADA);
+        assertThat(typesFor(fixture.client().getId())).contains(NotificationType.EVENTO_CANCELADO);
+        assertThat(payments.getMyBookings(fixture.client().getId()).getFirst().getCancellationCause())
+                .isEqualTo("EVENTO_CANCELADO");
+
+        cancelEvent();
+        assertThat(typesFor(fixture.client().getId())).containsOnlyOnce(NotificationType.EVENTO_CANCELADO);
+    }
+
+    @Test void cancellingTheEventClosesUnpaidOrdersAndRejectsNewBookings() throws Exception {
+        String orderCode = request();
+        accept(bookingOf(orderCode));
+
+        cancelEvent();
+
+        assertThat(bookingOf(orderCode).getStatus()).isEqualTo(BookingStatus.CANCELADA);
+        assertThat(orders.findByCode(orderCode).orElseThrow().getStatus()).isEqualTo(PurchaseOrderStatus.CANCELADA);
+        assertThatThrownBy(() -> payments.processPayment(orderCode, yape())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(this::request).hasMessageContaining("ya no está disponible");
+    }
+
+    @Test void cancellingADateCancelsItsBookings() throws Exception {
+        EventBooking booking = bookingOf(request());
+        mvc.perform(patch("/api/v1/event-occurrences/" + fixture.occurrence().getId() + "/status")
+                .with(user(principal(fixture.professional().getId(), "ROLE_PROFESSIONAL")))
+                .contentType("application/json").content("{\"status\":\"CANCELADA\"}")).andExpect(status().isOk());
+
+        assertThat(fixture.occurrence().getStatus()).isEqualTo(EventOccurrenceStatus.CANCELADA);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CANCELADA);
+        assertThat(typesFor(fixture.client().getId())).contains(NotificationType.EVENTO_CANCELADO);
+    }
+
+    @Test void cancellingAnEventThatAlreadyTookPlaceKeepsItsBookings() throws Exception {
+        String orderCode = request();
+        EventBooking booking = bookingOf(orderCode);
+        accept(booking);
+        payments.processPayment(orderCode, yape());
+        fixture.occurrence().setStartsAt(Instant.now().minusSeconds(60));
+        em.flush();
+
+        cancelEvent();
+
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMADA);
+        assertThat(typesFor(fixture.client().getId())).doesNotContain(NotificationType.EVENTO_CANCELADO);
     }
 
     // --- Supervisión del administrador --------------------------------------------------------

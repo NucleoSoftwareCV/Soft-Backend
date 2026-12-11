@@ -19,6 +19,8 @@ public enum NotificationType {
             "Hemos verificado tu pago. Tu reserva se encuentra confirmada.", "Ver mi reserva"),
     RESERVA_GRATUITA_CONFIRMADA("¡Tu reserva está confirmada!",
             "El profesional ha aceptado tu solicitud. Tu reserva se encuentra confirmada.", "Ver mi reserva"),
+    EVENTO_CANCELADO("El evento de tu reserva fue cancelado",
+            "El evento ya no se celebrará en la fecha que reservaste y tu reserva quedó anulada. Si ya pagaste, solicita el reembolso desde el Centro de soporte.", "Ver mi reserva"),
     RESERVA_VENCIDA("Tu reserva ha vencido",
             "El plazo de tu reserva terminó sin completarse y la plaza se ha liberado.", "Ver mi reserva"),
 

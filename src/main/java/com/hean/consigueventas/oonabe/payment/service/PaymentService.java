@@ -3,6 +3,7 @@ package com.hean.consigueventas.oonabe.payment.service;
 import com.hean.consigueventas.oonabe.campaign.dto.CampaignDtos.EntrySummary;
 import com.hean.consigueventas.oonabe.campaign.service.CampaignEntryService;
 import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
+import com.hean.consigueventas.oonabe.common.enums.EventStatus;
 import com.hean.consigueventas.oonabe.common.enums.PurchaseItemType;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
 import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
@@ -181,7 +182,8 @@ public class PaymentService {
             if (item.getItemType() == PurchaseItemType.EVENTO) {
                 EventOccurrence occurrence = eventOccurrenceRepository.findById(item.getReferenceId()).orElse(null);
                 if (occurrence != null) {
-                    if (occurrence.getStatus() != EventOccurrenceStatus.PROGRAMADA
+                    if (occurrence.getEvent().getStatus() != EventStatus.PUBLICADO
+                            || occurrence.getStatus() != EventOccurrenceStatus.PROGRAMADA
                             || !occurrence.getStartsAt().isAfter(Instant.now())) {
                         throw new BusinessLogicException("Esta fecha ya no está disponible para reservar.");
                     }
