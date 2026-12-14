@@ -39,6 +39,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest @AutoConfigureMockMvc @ActiveProfiles("test") @Transactional
 @Import(AppointmentIntegrationTest.FixedTime.class)
+// Base H2 propia: con el reloj fijo, el seeder reprograma los eventos de ejemplo en el pasado
+// y, sobre la base compartida, los ocultaria a las demas pruebas segun el orden de ejecucion.
+@org.springframework.test.context.TestPropertySource(properties =
+        "spring.datasource.url=jdbc:h2:mem:appointment_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
 class AppointmentIntegrationTest {
     @TestConfiguration static class FixedTime {
         @Bean @Primary Clock appointmentClock() { return Clock.fixed(Instant.parse("2026-11-05T12:00:00Z"),ZoneId.of("America/Lima")); }

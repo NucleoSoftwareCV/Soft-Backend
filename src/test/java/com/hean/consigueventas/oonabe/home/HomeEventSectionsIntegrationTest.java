@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Clock;
@@ -30,6 +31,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(HomeEventSectionsIntegrationTest.FixedClockConfig.class)
+// Base H2 propia: con el reloj fijo, el seeder reprograma los eventos de ejemplo en el pasado
+// y, sobre la base compartida, los ocultaria a las demas pruebas segun el orden de ejecucion.
+@TestPropertySource(properties =
+        "spring.datasource.url=jdbc:h2:mem:home_sections_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
 class HomeEventSectionsIntegrationTest {
 
     private static final Instant FIXED_NOW = Instant.parse("2026-07-27T08:00:00Z");
