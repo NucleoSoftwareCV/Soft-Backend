@@ -1,6 +1,10 @@
 package com.hean.consigueventas.oonabe.review.service;
 
+import com.hean.consigueventas.oonabe.booking.repository.EventBookingRepository;
+import com.hean.consigueventas.oonabe.booking.repository.SessionBookingRepository;
 import com.hean.consigueventas.oonabe.common.enums.ApprovalStatus;
+import com.hean.consigueventas.oonabe.common.enums.BookingStatus;
+import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
 import com.hean.consigueventas.oonabe.common.enums.PublicationStatus;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
 import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
@@ -19,6 +23,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 
 @Service
 @Transactional(readOnly = true)
@@ -26,14 +32,20 @@ public class ProfessionalReviewService {
     private final ProfessionalReviewRepository reviewRepository;
     private final SpecialistProfileRepository specialistRepository;
     private final UserRepository userRepository;
+    private final EventBookingRepository eventBookingRepository;
+    private final SessionBookingRepository sessionBookingRepository;
     private final Clock clock;
 
     public ProfessionalReviewService(ProfessionalReviewRepository reviewRepository,
                                      SpecialistProfileRepository specialistRepository,
-                                     UserRepository userRepository, Clock clock) {
+                                     UserRepository userRepository,
+                                     EventBookingRepository eventBookingRepository,
+                                     SessionBookingRepository sessionBookingRepository, Clock clock) {
         this.reviewRepository = reviewRepository;
         this.specialistRepository = specialistRepository;
         this.userRepository = userRepository;
+        this.eventBookingRepository = eventBookingRepository;
+        this.sessionBookingRepository = sessionBookingRepository;
         this.clock = clock;
     }
 
@@ -59,6 +71,10 @@ public class ProfessionalReviewService {
         if (reviewRepository.existsBySpecialistIdAndUserId(specialist.getId(), userId)) {
             throw new BusinessLogicException("Ya publicaste un comentario en este perfil.");
         }
+        if (!hasFinishedBooking(specialist.getId(), userId)) {
+            throw new BusinessLogicException(
+                    "Para comentar necesitas haber tenido una cita o un evento con este profesional.");
+        }
         ProfessionalReview review = new ProfessionalReview();
         review.setSpecialist(specialist);
         review.setUser(user);
@@ -66,6 +82,15 @@ public class ProfessionalReviewService {
         review.setCreatedAt(clock.instant());
         // UNIQUE(specialist_id, user_id) es la proteccion definitiva ante envios simultaneos.
         return toResponse(reviewRepository.saveAndFlush(review));
+    }
+
+    /** Mismo criterio que las reseñas de eventos: reserva confirmada o completada cuya fecha ya terminó. */
+    private boolean hasFinishedBooking(Long specialistId, Long userId) {
+        List<BookingStatus> valid = List.of(BookingStatus.CONFIRMADA, BookingStatus.COMPLETADA);
+        Instant now = clock.instant();
+        return sessionBookingRepository.hasFinishedSessionWithSpecialist(specialistId, userId, valid, now)
+                || eventBookingRepository.hasFinishedEventWithSpecialist(
+                        specialistId, userId, valid, EventOccurrenceStatus.CANCELADA, now);
     }
 
     private SpecialistProfile publicProfile(String slug) {
