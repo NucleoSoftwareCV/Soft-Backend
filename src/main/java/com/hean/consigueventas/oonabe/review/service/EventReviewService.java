@@ -138,7 +138,7 @@ public class EventReviewService {
         return new EventReviewResponse(review.getId(), review.getEvent().getId(), name,
                 review.getStars(), review.getComment(), review.getCreatedAt());
     }
-    private String publicName(String name) {
+    static String publicName(String name) {
         return name == null || name.isBlank() || name.contains("@") ? "Usuario de OONA" : name;
     }
 }

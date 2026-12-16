@@ -85,7 +85,8 @@ public class SecurityConfig {
                                 "/api/v1/events/map",
                                 "/api/v1/events/{id:\\d+}",
                                 "/api/v1/events/{id:\\d+}/similar",
-                                "/api/v1/events/{id:\\d+}/organizer-events").permitAll()
+                                "/api/v1/events/{id:\\d+}/organizer-events",
+                                "/api/v1/events/{id:\\d+}/itinerary").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/events/*/reviews",
                                 "/api/v1/events/*/reviews/summary").permitAll()
