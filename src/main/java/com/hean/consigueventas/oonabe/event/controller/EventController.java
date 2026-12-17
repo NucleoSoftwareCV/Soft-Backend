@@ -1,5 +1,6 @@
 package com.hean.consigueventas.oonabe.event.controller;
 
+import com.hean.consigueventas.oonabe.auth.security.UserDetailsImpl;
 import com.hean.consigueventas.oonabe.common.dto.response.PagedResponse;
 import com.hean.consigueventas.oonabe.event.dto.request.EventFilterRequest;
 import com.hean.consigueventas.oonabe.event.dto.response.EventCardResponse;
@@ -20,6 +21,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -74,9 +76,12 @@ public class EventController {
     })
     public ResponseEntity<EventDetailResponse> getEventById(
             @Parameter(description = "ID del evento", example = "1", required = true)
-            @PathVariable Long id
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserDetailsImpl viewer
     ) {
-        return ResponseEntity.ok(eventService.getEventDetail(id));
+        boolean admin = viewer != null && viewer.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        return ResponseEntity.ok(eventService.getEventDetail(id, viewer == null ? null : viewer.getId(), admin));
     }
 
     @GetMapping("/{id}/similar")

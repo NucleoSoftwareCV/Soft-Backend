@@ -78,6 +78,7 @@ public interface EventMapper {
     EventResponse toResponse(Event event);
 
     @Mapping(target = "organizer", source = "event.specialist")
+    @Mapping(target = "occurrences", source = "event.occurrences", qualifiedByName = "publicOccurrences")
     @Mapping(target = "categoryId", source = "event.category.id")
     @Mapping(target = "categoryName", source = "event.category.name")
     @Mapping(target = "experienceTypeId", source = "event.experienceType.id")
