@@ -316,8 +316,9 @@ public class EventService {
     }
 
     @Transactional(readOnly = true)
-    public EventDetailResponse getEventDetail(Long id) {
+    public EventDetailResponse getEventDetail(Long id, Long viewerId, boolean admin) {
         Event event = getEventOrThrow(id);
+        requireVisible(event, viewerId, admin);
         return eventMapper.toDetailResponse(
                 event,
                 resolveCoverImageUrl(event.getId()),
@@ -399,6 +400,14 @@ public class EventService {
                 .and(orderByStartsAtIfRequested(pageable));
 
         return eventCardAssembler.toPage(eventRepository.findAll(spec, withoutStartsAtSort(pageable)));
+    }
+
+    /** Un evento sin publicar solo lo ven su profesional y los administradores. Los cancelados siguen visibles. */
+    private void requireVisible(Event event, Long viewerId, boolean admin) {
+        boolean unpublished = event.getStatus() == EventStatus.BORRADOR || event.getStatus() == EventStatus.REVISION;
+        if (unpublished && !admin && !event.getSpecialist().getUser().getId().equals(viewerId)) {
+            throw new ResourceNotFoundException("Evento no encontrado con ID: " + event.getId());
+        }
     }
 
     private Event getEventOrThrow(Long id) {

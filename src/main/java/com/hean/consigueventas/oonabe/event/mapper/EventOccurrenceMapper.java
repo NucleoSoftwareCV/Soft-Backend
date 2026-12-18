@@ -6,10 +6,13 @@ import com.hean.consigueventas.oonabe.event.dto.response.EventOccurrenceAdminRes
 import com.hean.consigueventas.oonabe.event.dto.response.EventOccurrencePublicResponse;
 import com.hean.consigueventas.oonabe.event.dto.response.EventOccurrenceResponse;
 import com.hean.consigueventas.oonabe.event.entity.EventOccurrence;
+import org.mapstruct.IterableMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.Named;
 
 import java.time.Instant;
+import java.util.List;
 
 @Mapper(componentModel = "spring")
 public interface EventOccurrenceMapper {
@@ -53,6 +56,19 @@ public interface EventOccurrenceMapper {
     @Mapping(target = "status", expression = "java(effectiveStatus(occurrence).name())")
     EventOccurrenceResponse toResponse(EventOccurrence occurrence);
 
+
+    /** Para el detalle público: sin el enlace de la reunión, que es solo para quien gestiona el evento. */
+    @Named("publicOccurrence")
+    @Mapping(target = "availableSpots", expression = "java(availableSpots(occurrence))")
+    @Mapping(target = "soldOut", expression = "java(isSoldOut(occurrence))")
+    @Mapping(target = "location.cityName", source = "location.city.name")
+    @Mapping(target = "meetingLink", ignore = true)
+    @Mapping(target = "status", expression = "java(effectiveStatus(occurrence).name())")
+    EventOccurrenceResponse toPublicResponse(EventOccurrence occurrence);
+
+    @Named("publicOccurrences")
+    @IterableMapping(qualifiedByName = "publicOccurrence")
+    List<EventOccurrenceResponse> toPublicResponses(List<EventOccurrence> occurrences);
 
     default Integer availableSpots(EventOccurrence occurrence) {
         return occurrence.getCapacity() - occurrence.getReservedSpots();
