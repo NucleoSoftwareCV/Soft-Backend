@@ -8,7 +8,6 @@ import com.hean.consigueventas.oonabe.profileProfesional.service.ProfessionalDir
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,22 +16,26 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Run only against a disposable PostgreSQL database; never a development or production database. */
+/** El directorio usa SQL propio de PostgreSQL (LATERAL): corre en un contenedor desechable y se omite sin Docker. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@EnabledIfEnvironmentVariable(named="OONA_DIRECTORY_TEST_URL", matches="jdbc:postgresql:.*")
+@Testcontainers(disabledWithoutDocker = true)
 class ProfessionalDirectoryIntegrationTest {
-    @DynamicPropertySource static void postgres(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", () -> System.getenv("OONA_DIRECTORY_TEST_URL"));
-        r.add("spring.datasource.username", () -> "oona_directory_check");
-        r.add("spring.datasource.password", () -> "");
+    @Container static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
+    @DynamicPropertySource static void database(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url", postgres::getJdbcUrl);
+        r.add("spring.datasource.username", postgres::getUsername);
+        r.add("spring.datasource.password", postgres::getPassword);
         r.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         r.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
         r.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
