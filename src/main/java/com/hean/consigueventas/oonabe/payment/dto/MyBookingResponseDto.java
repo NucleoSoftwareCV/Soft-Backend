@@ -33,7 +33,7 @@ public class MyBookingResponseDto {
     private String locationName;
     private String cityName;
     private Instant cancelledAt;
-    /** RECHAZADA when the professional rejected it, CLIENTE when the client cancelled it, EXPIRADA when its deadline passed. */
+    /** RECHAZADA when the professional rejected it, CLIENTE when the client cancelled it, EXPIRADA when its deadline passed, EVENTO_CANCELADO when the event or its date was cancelled. */
     private String cancellationCause;
     private String cancellationReason;
 }

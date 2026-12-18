@@ -10,6 +10,7 @@ import com.hean.consigueventas.oonabe.campaign.service.CampaignBadgeLookup;
 import com.hean.consigueventas.oonabe.category.entity.Category;
 import com.hean.consigueventas.oonabe.category.repository.CategoryRepository;
 import com.hean.consigueventas.oonabe.common.enums.EventModality;
+import com.hean.consigueventas.oonabe.common.enums.EventStatus;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
 import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.event.dto.request.CreateEventUpsertRequest;
@@ -34,6 +35,8 @@ import com.hean.consigueventas.oonabe.event.mapper.EventOccurrenceMapper;
 import com.hean.consigueventas.oonabe.event.mapper.MeetingLinkMapper;
 import com.hean.consigueventas.oonabe.booking.entity.EventAttendee;
 import com.hean.consigueventas.oonabe.booking.repository.EventAttendeeRepository;
+import com.hean.consigueventas.oonabe.booking.service.BookingTransitions;
+import com.hean.consigueventas.oonabe.booking.service.EventCancellationService;
 import com.hean.consigueventas.oonabe.event.dto.response.EventOccurrenceAttendeeDto;
 import com.hean.consigueventas.oonabe.event.repository.EventImageRepository;
 import com.hean.consigueventas.oonabe.event.repository.EventOccurrenceRepository;
@@ -79,6 +82,7 @@ public class EventService {
     private final SpecialistProfileRepository specialistProfileRepository;
     private final EventAttendeeRepository eventAttendeeRepository;
     private final AttendancePointsService attendancePoints;
+    private final EventCancellationService eventCancellation;
 
     private final EventMapper eventMapper;
     private final EventOccurrenceMapper occurrenceMapper;
@@ -105,6 +109,7 @@ public class EventService {
                         EventCardAssembler eventCardAssembler,
                         EventAttendeeRepository eventAttendeeRepository,
                         AttendancePointsService attendancePoints,
+                        EventCancellationService eventCancellation,
                         EventImageRepository eventImageRepository,
                         LocalImageStorageService imageStorageService,
                         CampaignBadgeLookup campaignBadgeLookup,
@@ -124,6 +129,7 @@ public class EventService {
         this.eventCardAssembler = eventCardAssembler;
         this.eventAttendeeRepository = eventAttendeeRepository;
         this.attendancePoints = attendancePoints;
+        this.eventCancellation = eventCancellation;
         this.eventImageRepository = eventImageRepository;
         this.imageStorageService = imageStorageService;
         this.campaignBadgeLookup = campaignBadgeLookup;
@@ -193,6 +199,10 @@ public class EventService {
             Long userId,
             boolean admin) {
         Event event = getManagedEvent(id, userId, admin);
+        if (request.status() == EventStatus.CANCELADO) {
+            eventCancellation.cancelActiveBookings(
+                    occurrenceRepository.findByEventIdOrderByStartsAtAsc(id), userId, BookingTransitions.EVENT_CANCELLED);
+        }
         event.setStatus(request.status());
         return toManagementResponse(eventRepository.save(event));
     }
@@ -231,6 +241,9 @@ public class EventService {
             Long userId,
             boolean admin) {
         EventOccurrence occurrence = getManagedOccurrence(occurrenceId, userId, admin);
+        if (request.status() == EventOccurrenceStatus.CANCELADA) {
+            eventCancellation.cancelActiveBookings(List.of(occurrence), userId, BookingTransitions.DATE_CANCELLED);
+        }
         occurrence.setStatus(request.status());
         return occurrenceMapper.toResponse(occurrenceRepository.save(occurrence));
     }
@@ -303,8 +316,9 @@ public class EventService {
     }
 
     @Transactional(readOnly = true)
-    public EventDetailResponse getEventDetail(Long id) {
+    public EventDetailResponse getEventDetail(Long id, Long viewerId, boolean admin) {
         Event event = getEventOrThrow(id);
+        requireVisible(event, viewerId, admin);
         return eventMapper.toDetailResponse(
                 event,
                 resolveCoverImageUrl(event.getId()),
@@ -367,6 +381,7 @@ public class EventService {
     public Page<EventCardResponse> getSimilarEvents(Long id, Pageable pageable) {
         Event event = getEventOrThrow(id);
         Specification<Event> spec = EventSpecification.isPublished()
+                .and(EventSpecification.hasProgrammedOccurrenceBetween(clock.instant(), null))
                 .and(EventSpecification.excludeEvent(event.getId()))
                 .and(EventSpecification.hasCategory(event.getCategory().getId()))
                 .and(EventSpecification.hasDifferentSpecialist(event.getSpecialist().getId()))
@@ -379,11 +394,20 @@ public class EventService {
     public Page<EventCardResponse> getOrganizerEvents(Long id, Pageable pageable) {
         Event event = getEventOrThrow(id);
         Specification<Event> spec = EventSpecification.isPublished()
+                .and(EventSpecification.hasProgrammedOccurrenceBetween(clock.instant(), null))
                 .and(EventSpecification.excludeEvent(event.getId()))
                 .and(EventSpecification.hasSpecialist(event.getSpecialist().getId()))
                 .and(orderByStartsAtIfRequested(pageable));
 
         return eventCardAssembler.toPage(eventRepository.findAll(spec, withoutStartsAtSort(pageable)));
+    }
+
+    /** Un evento sin publicar solo lo ven su profesional y los administradores. Los cancelados siguen visibles. */
+    private void requireVisible(Event event, Long viewerId, boolean admin) {
+        boolean unpublished = event.getStatus() == EventStatus.BORRADOR || event.getStatus() == EventStatus.REVISION;
+        if (unpublished && !admin && !event.getSpecialist().getUser().getId().equals(viewerId)) {
+            throw new ResourceNotFoundException("Evento no encontrado con ID: " + event.getId());
+        }
     }
 
     private Event getEventOrThrow(Long id) {

@@ -24,8 +24,10 @@ public class EventItineraryController {
 
     @GetMapping
     public List<EventItineraryItemResponse> getItinerary(
-            @PathVariable Long eventId) {
-        return itineraryService.getItinerary(eventId);
+            @PathVariable Long eventId,
+            @AuthenticationPrincipal UserDetailsImpl principal) {
+        return itineraryService.getItinerary(
+            eventId, principal == null ? null : principal.getId(), isAdmin(principal));
     }
 
     @PutMapping
@@ -35,10 +37,12 @@ public class EventItineraryController {
             @PathVariable Long eventId,
             @Valid @RequestBody List<@Valid EventItineraryItemRequest> requests,
             @AuthenticationPrincipal UserDetailsImpl principal) {
-        boolean admin = principal.getAuthorities().stream()
-            .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-
         return itineraryService.replaceItinerary(
-            eventId, requests, principal.getId(), admin);
+            eventId, requests, principal.getId(), isAdmin(principal));
+    }
+
+    private boolean isAdmin(UserDetailsImpl principal) {
+        return principal != null && principal.getAuthorities().stream()
+            .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 }

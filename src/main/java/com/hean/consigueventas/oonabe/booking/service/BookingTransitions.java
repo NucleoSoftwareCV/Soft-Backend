@@ -26,6 +26,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class BookingTransitions {
+    public static final String EVENT_CANCELLED = "El evento fue cancelado";
+    public static final String DATE_CANCELLED = "Esta fecha del evento fue cancelada";
+
     private final BookingStatusHistoryRepository history;
     private final EventBookingRepository bookings;
     private final PurchaseOrderItemRepository orderItems;
@@ -35,6 +38,9 @@ public class BookingTransitions {
     public static String cancellationCause(BookingStatusHistory cancellation, Long customerUserId) {
         if (cancellation.getChangedBy() == null) {
             return "EXPIRADA";
+        }
+        if (EVENT_CANCELLED.equals(cancellation.getReason()) || DATE_CANCELLED.equals(cancellation.getReason())) {
+            return "EVENTO_CANCELADO";
         }
         return cancellation.getChangedBy().getId().equals(customerUserId) ? "CLIENTE" : "RECHAZADA";
     }

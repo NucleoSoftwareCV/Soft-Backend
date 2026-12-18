@@ -71,6 +71,19 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, Long
             """)
     List<String> findCodesWithExpiredHolds(@Param("now") Instant now, @Param("held") Collection<BookingStatus> held);
 
+    @Query("""
+            select distinct o.code from EventBooking b join b.orderItem i join i.order o
+            where b.occurrence.id in :occurrenceIds and b.status in :statuses
+            order by o.code
+            """)
+    List<String> findOrderCodes(@Param("occurrenceIds") Collection<Long> occurrenceIds,
+            @Param("statuses") Collection<BookingStatus> statuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from EventBooking b where b.occurrence.id in :occurrenceIds and b.status in :statuses order by b.id")
+    List<EventBooking> findLockedByOccurrences(@Param("occurrenceIds") Collection<Long> occurrenceIds,
+            @Param("statuses") Collection<BookingStatus> statuses);
+
     boolean existsByCustomerIdAndOccurrenceIdAndStatusIn(Long customerId, Long occurrenceId, Collection<BookingStatus> statuses);
 
     @Override
@@ -91,6 +104,21 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, Long
         """)
     boolean hasCompletedEventReservation(
             @Param("eventId") Long eventId,
+            @Param("userId") Long userId,
+            @Param("statuses") List<BookingStatus> statuses,
+            @Param("cancelled") EventOccurrenceStatus cancelled,
+            @Param("now") Instant now);
+
+    @Query("""
+        select (count(b) > 0) from EventBooking b
+        where b.occurrence.event.specialist.id = :specialistId
+          and b.customer.user.id = :userId
+          and b.status in :statuses
+          and b.occurrence.status <> :cancelled
+          and b.occurrence.endsAt <= :now
+        """)
+    boolean hasFinishedEventWithSpecialist(
+            @Param("specialistId") Long specialistId,
             @Param("userId") Long userId,
             @Param("statuses") List<BookingStatus> statuses,
             @Param("cancelled") EventOccurrenceStatus cancelled,

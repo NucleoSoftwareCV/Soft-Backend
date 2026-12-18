@@ -172,12 +172,13 @@ class EventMapRepositoryTest {
     }
 
     @Test
-    void excludesInactiveLocationsAndCities() {
+    void publishedEventInAnInactiveCityStillAppearsAtItsActiveVenue() {
         location.setIsActive(false);
         assertEmpty();
         location.setIsActive(true);
         location.getCity().setIsActive(false);
-        assertEmpty();
+        em.flush();
+        assertThat(repository.findAvailableLocations(NOW, PageRequest.of(0, 100)).getTotalElements()).isEqualTo(1);
     }
 
     @Test
