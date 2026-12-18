@@ -1,5 +1,6 @@
 package com.hean.consigueventas.oonabe.event.itinerary.service;
 
+import com.hean.consigueventas.oonabe.common.enums.EventStatus;
 import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.event.entity.Event;
 import com.hean.consigueventas.oonabe.event.repository.EventRepository;
@@ -8,6 +9,7 @@ import com.hean.consigueventas.oonabe.event.itinerary.dto.EventItineraryItemResp
 import com.hean.consigueventas.oonabe.event.itinerary.entity.EventItineraryItem;
 import com.hean.consigueventas.oonabe.event.itinerary.repository.EventItineraryItemRepository;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,8 +28,8 @@ public class EventItineraryService {
     }
 
     @Transactional(readOnly = true)
-    public List<EventItineraryItemResponse> getItinerary(Long eventId) {
-        requireEvent(eventId);
+    public List<EventItineraryItemResponse> getItinerary(Long eventId, Long userId, boolean admin) {
+        requireVisible(requireEvent(eventId), userId, admin);
         return itineraryRepository
                 .findByEventIdOrderBySortOrderAscStartTimeAscIdAsc(eventId)
                 .stream().map(this::toResponse).toList();
@@ -75,6 +77,18 @@ public class EventItineraryService {
 
         return itineraryRepository.saveAll(items)
                 .stream().map(this::toResponse).toList();
+    }
+
+    /** Publicado: lo ve cualquiera. En otro estado: solo su profesional o un administrador. */
+    private void requireVisible(Event event, Long userId, boolean admin) {
+        if (admin || event.getStatus() == EventStatus.PUBLICADO) return;
+        if (userId == null) {
+            // 401 y no 404: con el token vencido, el portal renueva la sesion y reintenta.
+            throw new AuthenticationCredentialsNotFoundException("El evento no es publico.");
+        }
+        if (!event.getSpecialist().getUser().getId().equals(userId)) {
+            throw new ResourceNotFoundException("Evento no encontrado con ID: " + event.getId());
+        }
     }
 
     private Event requireEvent(Long eventId) {
