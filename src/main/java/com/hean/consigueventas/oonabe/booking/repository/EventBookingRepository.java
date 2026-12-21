@@ -92,7 +92,7 @@ public interface EventBookingRepository extends JpaRepository<EventBooking, Long
 
     Optional<EventBooking> findByCode(String code);
 
-    @EntityGraph(attributePaths = {"orderItem", "orderItem.order", "occurrence", "occurrence.event", "occurrence.location", "occurrence.location.city"})
+    @EntityGraph(attributePaths = {"orderItem", "orderItem.order", "occurrence", "occurrence.event", "occurrence.location", "occurrence.location.city", "occurrence.meetingLink"})
     List<EventBooking> findByCustomer_User_IdOrderByCreatedAtDesc(Long userId);
     @Query("""
         select (count(b) > 0) from EventBooking b
