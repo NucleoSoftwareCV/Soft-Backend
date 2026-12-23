@@ -68,7 +68,13 @@ docker run -d --name oona-db -e POSTGRES_DB=OonaDB \
 
 La API queda disponible en **http://localhost:8083** (puerto que espera el proxy del frontend).
 
-> `.env.example` trae `SPRING_JPA_DDL_AUTO=create` para la primera ejecución: crea el esquema completo. Si vas a reiniciar la app y quieres **conservar los datos**, cámbialo a `update` (es el valor por defecto del perfil `dev`).
+> `.env.example` trae `SPRING_JPA_DDL_AUTO=update`: crea las tablas que falten y conserva los datos. Con `create` se **borra todo** en cada arranque; úsalo solo con una base local que quieras reiniciar.
+
+> `APP_FIELD_ENCRYPTION_KEY` se lee del entorno del sistema, no del archivo `.env`. Sin ella la app arranca, pero falla al guardar datos sensibles. Defínela en la configuración de ejecución de IntelliJ o en la terminal antes de arrancar:
+>
+> ```powershell
+> $env:APP_FIELD_ENCRYPTION_KEY = "dev-local-field-encryption-key-change-in-production"
+> ```
 
 ### Verificación rápida
 
@@ -145,9 +151,16 @@ Variables principales (ver `.env.example` y `.env.prod.example`):
 | `JWT_SECRET` · `JWT_EXPIRATION_MS` · `JWT_REFRESH_EXPIRATION_MS` | Firma y vigencia de tokens (dev: 15 min / 7 días) |
 | `GOOGLE_CLIENT_ID` | Client ID de OAuth para el login con Google |
 | `MAIL_HOST` · `MAIL_PORT` · `MAIL_USERNAME` · `MAIL_PASSWORD` · `MAIL_FROM` | SMTP para recuperación de contraseña |
+| `MAIL_TO` | Correo que recibe los mensajes del formulario de contacto |
 | `APP_FRONTEND_URL` | URL del frontend (enlaces de correo) |
+| `APP_FIELD_ENCRYPTION_KEY` | Clave de cifrado de datos sensibles. Va en el entorno del sistema. Si cambia, los datos ya cifrados no se pueden leer |
+| `TRUSTED_PROXIES` | IP de proxies cuyo `X-Forwarded-For` se acepta. Vacío = ninguno |
+| `BOOKING_PAYMENT_WINDOW` | Plazo para pagar una reserva aceptada (`PT24H` por defecto) |
+| `OONA_APPOINTMENTS_HOLD_MINUTES` | Minutos que se retiene el horario de una cita 1:1 (1440 por defecto) |
+| `OONA_TRAVEL_ROUTING_URL` | Servicio de rutas compatible con OSRM. Desactivado por defecto fuera de `dev` |
+| `SPRINGDOC_API_DOCS_ENABLED` · `SPRINGDOC_SWAGGER_UI_ENABLED` | Activan OpenAPI y Swagger UI (`true` por defecto) |
 | `SPRING_PROFILES_ACTIVE` | `dev` (defecto) o `prod` |
-| `SPRING_JPA_DDL_AUTO` | `create` (primera vez) / `update` (conservar datos) |
+| `SPRING_JPA_DDL_AUTO` | Solo perfil `dev`: `update` conserva los datos, `create` los borra en cada arranque. El perfil `prod` usa siempre `update` |
 
 ## Docker
 
