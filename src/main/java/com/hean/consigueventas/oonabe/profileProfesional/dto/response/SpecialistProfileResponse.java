@@ -26,7 +26,7 @@ public record SpecialistProfileResponse(
         @Schema(description = "Categoría del perfil")
         String profileCategory,
 
-        @Schema(description = "Nombre de la ciudad donde trabaja el profesional")
+        @Schema(description = "Ciudad del perfil profesional")
         String cityName,
 
         @Schema(description = "Biografía del perfil")

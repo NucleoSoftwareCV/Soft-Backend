@@ -2,6 +2,7 @@ package com.hean.consigueventas.oonabe.profileProfesional.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
+@Primary
 @ConditionalOnProperty(name = "app.storage.backend", havingValue = "supabase")
 public class SupabaseImageStorageService implements ImageStorageService {
 

@@ -38,6 +38,10 @@ public class SpecialistProfile extends AuditableEntity {
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     private User user;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "city_id")
+    private City city;
+
     @Column(name = "slug", nullable = false, unique = true, length = 160)
     private String slug;
 
@@ -89,12 +93,6 @@ public class SpecialistProfile extends AuditableEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by")
     private User approvedBy;
-
-    // Ciudad donde trabaja el profesional (elegida al solicitar acceso
-    // en /circulo-oona y propagada al perfil al aprobar la solicitud).
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "city_id")
-    private City city;
 
     @Column(name = "approved_at")
     private Instant approvedAt;

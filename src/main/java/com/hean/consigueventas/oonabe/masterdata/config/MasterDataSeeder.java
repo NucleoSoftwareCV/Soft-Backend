@@ -16,9 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class MasterDataSeeder {
 
-    /** 36 ciudades de Peru (codigo de pais PE): 25 capitales + Callao
-     *  y los 11 departamentos cuyo nombre difiere de su capital.
-     *  IMPORTANTE: name == province (asi lo exige resolveCity / findByNameAndProvince). */
+    // Catalogue agreed by the team, including department reference entries.
     private static final String[][] PERU_CITIES = {
             {"Lima", "Lima"},
             {"Callao", "Callao"},
@@ -94,18 +92,20 @@ public class MasterDataSeeder {
         seedCategory("Maternidad y Familia", "Experiencias de bienestar para la maternidad y la familia.", "🤰", createDefaultCategories);
         seedCategory("Emprendimiento", "Experiencias para emprender con bienestar y proposito.", "🚀", createDefaultCategories);
 
-        // Ciudades del Peru: 25 capitales departamentales + Callao
-        // + los 11 departamentos cuyo nombre difiere de su capital.
-        for (String[] ciudad : PERU_CITIES) {
-            seedCity(ciudad[0], ciudad[1]);
+        for (String[] city : PERU_CITIES) {
+            seedCity(city[0], city[1]);
         }
+        // Keep historical relationships, but remove obsolete country entries from public selectors.
+        cityRepository.findByIsActiveTrue().stream()
+                .filter(city -> "ES".equals(city.getCountryCode()))
+                .forEach(city -> { city.setIsActive(false); cityRepository.save(city); });
 
         Location loc1 = seedLocation("Centro Holistico Miraflores",
-                "Av. Larco 123", "LINK", "Lima", "Lima", true);
+                "Av. Larco 123", "LINK", "Miraflores", "Valencia", "39.474000", "-0.380000", "-12.121000", "-77.029000");
         Location loc2 = seedLocation("Casa Bienestar San Isidro",
-                "Av. Javier Prado 456", "LINK", "Lima", "Lima", true);
+                "Av. Javier Prado 456", "LINK", "San Isidro", "Barcelona", "41.389000", "2.159000", "-12.099000", "-77.035000");
         Location loc3 = seedLocation("Cada de vista", "hola", "Acceso",
-                "Lima", "Lima", true);
+                "Lima Cercado", "Madrid", "40.417000", "-3.703000", "-12.046000", "-77.043000");
 
         seedWorkTopic("Autoestima", true);
         seedWorkTopic("Motivacion", true);
@@ -177,50 +177,48 @@ public class MasterDataSeeder {
                 .replaceAll("(^-|-$)", "");
     }
 
+    /**
+     * District reference points in Lima, NOT verified venue addresses.
+     * Only migrates untouched legacy seeds or our exact previous approximate points.
+     * User-corrected addresses, coordinates and inactive status are preserved.
+     */
     private Location seedLocation(
-            String name,
-            String address,
-            String reference,
-            String cityName,
-            String provinceName,
-            boolean isActive) {
-
+            String name, String legacyAddress, String legacyReference, String district,
+            String legacyCity, String legacyLatitude, String legacyLongitude,
+            String latitude, String longitude) {
         Location location = locationRepository.findByName(name).orElse(null);
-        City targetCity = (cityName != null && provinceName != null)
-                ? cityRepository.findByNameAndProvince(cityName, provinceName).orElse(null)
-                : null;
-
-        if (location == null) {
-            Location newLocation = new Location();
-            newLocation.setName(name);
-            newLocation.setAddress(address);
-            newLocation.setReference(reference);
-            newLocation.setIsActive(isActive);
-            newLocation.setCity(targetCity);
-            return locationRepository.save(newLocation);
+        City lima = cityRepository.findByNameAndProvince("Lima", "Lima").orElseThrow();
+        String address = "Ubicación aproximada en " + district
+                + ", Lima. Dirección exacta pendiente de confirmar.";
+        if (location != null) {
+            String city = location.getCity() == null ? null : location.getCity().getName();
+            boolean legacyOrTargetCity = city == null || legacyCity.equals(city) || "Lima".equals(city);
+            boolean missingCoordinates = location.getLatitude() == null && location.getLongitude() == null;
+            boolean rawSeed = legacyAddress.equals(location.getAddress())
+                    && legacyReference.equals(location.getReference()) && missingCoordinates;
+            boolean oldPoint = ("Ubicación aproximada en " + legacyCity
+                    + ". Dirección exacta pendiente de confirmar.").equals(location.getAddress())
+                    && "Punto orientativo de ciudad; confirmar la dirección con el organizador.".equals(location.getReference())
+                    && matches(location.getLatitude(), legacyLatitude)
+                    && matches(location.getLongitude(), legacyLongitude);
+            if (!legacyOrTargetCity || (!rawSeed && !oldPoint)) {
+                return location;
+            }
         } else {
-            boolean changed = false;
-            if (!address.equals(location.getAddress())) {
-                location.setAddress(address);
-                changed = true;
-            }
-            if (!reference.equals(location.getReference())) {
-                location.setReference(reference);
-                changed = true;
-            }
-            if (location.getIsActive() != isActive) {
-                location.setIsActive(isActive);
-                changed = true;
-            }
-            if (targetCity != null && !targetCity.equals(location.getCity())) {
-                location.setCity(targetCity);
-                changed = true;
-            }
-            if (changed) {
-                return locationRepository.save(location);
-            }
-            return location;
+            location = new Location();
+            location.setName(name);
+            location.setIsActive(true);
         }
+        location.setAddress(address);
+        location.setReference("Punto orientativo de distrito; confirmar la dirección con el organizador.");
+        location.setCity(lima);
+        location.setLatitude(new java.math.BigDecimal(latitude));
+        location.setLongitude(new java.math.BigDecimal(longitude));
+        return locationRepository.save(location);
+    }
+
+    private boolean matches(java.math.BigDecimal actual, String expected) {
+        return actual != null && actual.compareTo(new java.math.BigDecimal(expected)) == 0;
     }
 
     private void seedCity(String name, String province) {

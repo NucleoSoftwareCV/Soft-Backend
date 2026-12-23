@@ -122,7 +122,7 @@ public class SpecialistProfileService {
     /**
      * Crea un perfil profesional mínimo para un usuario recién aprobado, si todavía no tiene uno.
      * Pensado para invocarse automáticamente al aprobar una solicitud profesional, reutilizando los
-     * datos ya declarados en esa solicitud (nombre, WhatsApp) en vez de dejar al usuario sin perfil
+     * datos ya declarados en esa solicitud (nombre, WhatsApp y ciudad) en vez de dejar al usuario sin perfil
      * hasta que complete manualmente el formulario de creación.
      */
     @Transactional
@@ -132,16 +132,19 @@ public class SpecialistProfileService {
             String whatsappPhone,
             City city
     ) {
-        if (specialistProfileRepository.findByUserId(user.getId()).isPresent()) {
+        SpecialistProfile existingProfile = specialistProfileRepository.findByUserId(user.getId()).orElse(null);
+        if (existingProfile != null) {
+            if (existingProfile.getCity() == null) {
+                existingProfile.setCity(city);
+            }
             return;
         }
 
         SpecialistProfile profile = new SpecialistProfile();
         profile.setUser(user);
         profile.setPublicName(publicName);
-        profile.setSlug(generateUniqueSlug(publicName));
-        profile.setWhatsappPhone(whatsappPhone);
         profile.setCity(city);
+        profile.setSlug(generateUniqueSlug(publicName));
         profile.setProfileCategory("PROFESIONALES");
         // Keep automatic profiles compatible with databases created from the
         // previous schema, where these optional columns were NOT NULL.
