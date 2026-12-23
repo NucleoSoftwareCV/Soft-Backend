@@ -36,4 +36,8 @@ public class MyBookingResponseDto {
     /** RECHAZADA when the professional rejected it, CLIENTE when the client cancelled it, EXPIRADA when its deadline passed, EVENTO_CANCELADO when the event or its date was cancelled. */
     private String cancellationCause;
     private String cancellationReason;
+    /** Solo en reservas confirmadas, no reembolsadas, de eventos online; null en cualquier otro caso. */
+    private String meetingUrl;
+    /** El pago se devolvió por completo; la reserva puede seguir CONFIRMADA. */
+    private boolean refunded;
 }

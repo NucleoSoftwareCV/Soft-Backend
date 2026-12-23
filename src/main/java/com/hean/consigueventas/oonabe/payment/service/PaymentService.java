@@ -3,6 +3,7 @@ package com.hean.consigueventas.oonabe.payment.service;
 import com.hean.consigueventas.oonabe.campaign.dto.CampaignDtos.EntrySummary;
 import com.hean.consigueventas.oonabe.campaign.service.CampaignEntryService;
 import com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus;
+import com.hean.consigueventas.oonabe.common.enums.EventModality;
 import com.hean.consigueventas.oonabe.common.enums.EventStatus;
 import com.hean.consigueventas.oonabe.common.enums.PurchaseItemType;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
@@ -28,6 +29,7 @@ import com.hean.consigueventas.oonabe.payment.repository.PaymentRepository;
 import com.hean.consigueventas.oonabe.payment.repository.PurchaseOrderItemRepository;
 import com.hean.consigueventas.oonabe.payment.repository.PurchaseOrderRepository;
 import com.hean.consigueventas.oonabe.profileCliente.entity.CustomerProfile;
+import com.hean.consigueventas.oonabe.support.repository.RefundRequestRepository;
 import com.hean.consigueventas.oonabe.user.entity.User;
 import com.hean.consigueventas.oonabe.user.repository.TemporaryCustomerProfileRepository;
 import com.hean.consigueventas.oonabe.user.repository.UserRepository;
@@ -80,6 +82,7 @@ public class PaymentService {
     private final SessionBookingRepository sessionBookingRepository;
     private final EventAttendeeRepository eventAttendeeRepository;
     private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
+    private final RefundRequestRepository refundRequestRepository;
     private final CampaignEntryService campaignEntryService;
     private final BookingTransitions bookingTransitions;
     private final NotificationService notificationService;
@@ -466,12 +469,21 @@ public class PaymentService {
                         PurchaseItemType.EVENTO, BookingStatus.CANCELADA.name(), cancelledIds).stream()
                 .collect(Collectors.toMap(BookingStatusHistory::getBookingId, h -> h,
                         BinaryOperator.maxBy(Comparator.comparing(BookingStatusHistory::getCreatedAt))));
+        List<Long> confirmedOrderIds = bookings.stream()
+                .filter(b -> b.getStatus() == BookingStatus.CONFIRMADA && b.getOrderItem() != null)
+                .map(b -> b.getOrderItem().getOrder().getId())
+                .toList();
+        // Aprobar un reembolso no cambia el estado de la reserva: hay que consultarlo aparte.
+        Set<Long> refundedOrderIds = confirmedOrderIds.isEmpty() ? Set.of()
+                : refundRequestRepository.findFullyRefundedOrderIds(confirmedOrderIds);
         return bookings.stream()
-                .map(b -> toMyBookingResponse(b, cancellations.get(b.getId()), userId))
+                .map(b -> toMyBookingResponse(b, cancellations.get(b.getId()), userId,
+                        b.getOrderItem() != null && refundedOrderIds.contains(b.getOrderItem().getOrder().getId())))
                 .toList();
     }
 
-    private MyBookingResponseDto toMyBookingResponse(EventBooking booking, BookingStatusHistory cancellation, Long userId) {
+    private MyBookingResponseDto toMyBookingResponse(EventBooking booking, BookingStatusHistory cancellation, Long userId,
+                                                     boolean refunded) {
         EventOccurrence occurrence = booking.getOccurrence();
         Event event = occurrence.getEvent();
 
@@ -491,6 +503,11 @@ public class PaymentService {
         dto.setEventTitle(event.getTitle());
         dto.setOccurrenceStartsAt(occurrence.getStartsAt());
         dto.setModality(event.getModality());
+        dto.setRefunded(refunded);
+        if (booking.getStatus() == BookingStatus.CONFIRMADA && !refunded
+                && event.getModality() == EventModality.ONLINE && occurrence.getMeetingLink() != null) {
+            dto.setMeetingUrl(occurrence.getMeetingLink().getMeetingUrl());
+        }
         if (occurrence.getLocation() != null) {
             dto.setLocationName(occurrence.getLocation().getName());
             dto.setCityName(occurrence.getLocation().getCity() != null
