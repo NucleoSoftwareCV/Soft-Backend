@@ -20,6 +20,10 @@ COPY --from=build /workspace/target/*.jar app.jar
 
 RUN install -d -o spring -g spring /app/private-storage/support
 
+# Sin limites explicitos la JVM usa solo 1/4 de la memoria como heap y no arranca con 512 MB.
+# Se puede reemplazar definiendo JAVA_TOOL_OPTIONS en el entorno.
+ENV JAVA_TOOL_OPTIONS="-XX:+UseSerialGC -Xss512k -XX:ReservedCodeCacheSize=64m -XX:MaxRAMPercentage=45 -XX:TieredStopAtLevel=1"
+
 USER spring:spring
 EXPOSE 8083
 
