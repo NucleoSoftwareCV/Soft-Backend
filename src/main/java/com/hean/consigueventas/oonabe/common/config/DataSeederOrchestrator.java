@@ -76,7 +76,8 @@ public class DataSeederOrchestrator {
                                 "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2",
                                 "+34600111222",
                                 "ana@oona.es",
-                                "https://anagomez.es"
+                                "https://anagomez.es",
+                                "Piura"
                         );
 
                         SpecialistProfile profileCarlos = specialistProfileSeeder.seedSpecialist(
@@ -88,7 +89,8 @@ public class DataSeederOrchestrator {
                                 "https://images.unsplash.com/photo-1534528741775-53994a69daeb",
                                 "+34600333444",
                                 "carlos@oona.es",
-                                "https://carlosyoga.es"
+                                "https://carlosyoga.es",
+                                "Cusco"
                         );
 
                         SpecialistProfile demoProfile = specialistProfileSeeder.seedSpecialist(
@@ -100,7 +102,8 @@ public class DataSeederOrchestrator {
                                 "https://images.unsplash.com/photo-1494790108377-be9c29b29330",
                                 "+34600999888",
                                 "professional_demo@oona.es",
-                                "https://oona.es"
+                                "https://oona.es",
+                                "Lima"
                         );
 
                         oneToOneDataSeeder.seed(profileAna, profileCarlos, masterData.loc1(), masterData.loc2());

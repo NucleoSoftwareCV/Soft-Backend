@@ -52,7 +52,7 @@ import com.hean.consigueventas.oonabe.masterdata.repository.CityRepository;
 import com.hean.consigueventas.oonabe.masterdata.repository.LocationRepository;
 import com.hean.consigueventas.oonabe.profileProfesional.entity.SpecialistProfile;
 import com.hean.consigueventas.oonabe.profileProfesional.repository.SpecialistProfileRepository;
-import com.hean.consigueventas.oonabe.profileProfesional.service.LocalImageStorageService;
+import com.hean.consigueventas.oonabe.profileProfesional.service.ImageStorageService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -90,7 +90,7 @@ public class EventService {
     private final LocationMapper locationMapper;
     private final EventCardAssembler eventCardAssembler;
     private final EventImageRepository eventImageRepository;
-    private final LocalImageStorageService imageStorageService;
+    private final ImageStorageService imageStorageService;
     private final CampaignBadgeLookup campaignBadgeLookup;
     private final Clock clock;
 
@@ -111,7 +111,7 @@ public class EventService {
                         AttendancePointsService attendancePoints,
                         EventCancellationService eventCancellation,
                         EventImageRepository eventImageRepository,
-                        LocalImageStorageService imageStorageService,
+                        ImageStorageService imageStorageService,
                         CampaignBadgeLookup campaignBadgeLookup,
                         Clock clock) {
         this.eventRepository = eventRepository;

@@ -7,6 +7,7 @@ import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException
 import com.hean.consigueventas.oonabe.masterdata.entity.City;
 import com.hean.consigueventas.oonabe.masterdata.entity.Technique;
 import com.hean.consigueventas.oonabe.masterdata.entity.WorkTopic;
+import com.hean.consigueventas.oonabe.masterdata.repository.CityRepository;
 import com.hean.consigueventas.oonabe.masterdata.repository.TechniqueRepository;
 import com.hean.consigueventas.oonabe.masterdata.repository.WorkTopicRepository;
 import com.hean.consigueventas.oonabe.profileProfesional.dto.request.ProfessionalLanguageRequest;
@@ -66,10 +67,11 @@ public class SpecialistProfileService {
     private final ProfessionalTechniqueRepository professionalTechniqueRepository;
     private final WorkTopicRepository workTopicRepository;
     private final TechniqueRepository techniqueRepository;
+    private final CityRepository cityRepository;
     private final UserRepository userRepository;
     private final SpecialistProfileMapper specialistProfileMapper;
     private final ProfessionalSocialLinkMapper socialLinkMapper;
-    private final LocalImageStorageService localImageStorageService;
+    private final ImageStorageService localImageStorageService;
     private final ProfessionalLanguageRepository professionalLanguageRepository;
     private final ProfessionalLanguageMapper professionalLanguageMapper;
     private final ProfessionalGalleryImageRepository galleryImageRepository;
@@ -322,6 +324,17 @@ public class SpecialistProfileService {
             profile.setWebsite(
                     cleanOptionalText(request.website())
             );
+        }
+
+        if (request.cityId() != null) {
+            City city = cityRepository.findById(request.cityId())
+                    .orElseThrow(() ->
+                            new ResourceNotFoundException(
+                                    "Ciudad no encontrada."
+                            )
+                    );
+
+            profile.setCity(city);
         }
 
         if (request.showUpcomingEvents() != null) {

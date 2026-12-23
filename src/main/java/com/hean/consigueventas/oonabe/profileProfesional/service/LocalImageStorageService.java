@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
-public class LocalImageStorageService {
+public class LocalImageStorageService implements ImageStorageService {
 
     public static final int PROFILE_PHOTO_SIZE = 512;
     public static final int BANNER_WIDTH = 1248;

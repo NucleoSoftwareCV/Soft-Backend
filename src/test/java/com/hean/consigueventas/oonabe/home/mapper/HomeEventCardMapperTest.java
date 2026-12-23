@@ -24,7 +24,7 @@ class HomeEventCardMapperTest {
                 "Resumen que no necesita la home",
                 EventModality.ONLINE,
                 BigDecimal.ZERO,
-                "EUR",
+                "PEN",
                 10L,
                 "Yoga",
                 20L,
@@ -52,7 +52,7 @@ class HomeEventCardMapperTest {
         assertThat(response.reviewers()).hasSize(1);
         assertThat(response.occurrenceId()).isEqualTo(50L);
         assertThat(response.priceFrom()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(response.currency()).isEqualTo("EUR");
+        assertThat(response.currency()).isEqualTo("PEN");
         assertThat(response.recurrenceLabel()).isEqualTo("RECURRENTE");
         assertThat(response.modality()).isEqualTo(EventModality.ONLINE);
     }
