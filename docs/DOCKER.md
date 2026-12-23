@@ -71,25 +71,31 @@ DB_PASSWORD=postgres
 
 JWT_SECRET=dev-local-jwt-secret-change-only-for-production-1234567890
 JWT_EXPIRATION_MS=900000
+JWT_REFRESH_EXPIRATION_MS=604800000
+APP_FIELD_ENCRYPTION_KEY=dev-local-field-encryption-key-change-in-production
 
 SPRING_JPA_DDL_AUTO=update
 SPRING_JPA_SHOW_SQL=false
 ```
 
+`.env.example` incluye ademas variables opcionales (Google, correo y plazos de reserva). `APP_FIELD_ENCRYPTION_KEY` tambien debe definirse en la configuracion de ejecucion de IntelliJ, porque la app no la lee del `.env`.
+
 Aunque solo levantemos PostgreSQL, mantenemos `JWT_SECRET` en el `.env` para que IntelliJ pueda ejecutar la API localmente sin errores.
 
 ## 4. Levantar solo PostgreSQL
 
+Los archivos de Compose estan en la carpeta `.docker`. Ejecuta los comandos desde la raiz del repositorio; `--project-directory .` hace que se usen el `.env` y el `Dockerfile` de la raiz.
+
 Comando recomendado para desarrollo local:
 
 ```powershell
-docker compose up -d postgres
+docker compose --project-directory . -f .docker/docker-compose.yml up -d postgres
 ```
 
 Tambien funciona:
 
 ```powershell
-docker compose up -d
+docker compose --project-directory . -f .docker/docker-compose.yml up -d
 ```
 
 Ese comando levanta solo PostgreSQL porque la API esta dentro del profile `app`.
@@ -97,7 +103,7 @@ Ese comando levanta solo PostgreSQL porque la API esta dentro del profile `app`.
 Verifica el estado:
 
 ```powershell
-docker compose ps
+docker compose --project-directory . -f .docker/docker-compose.yml ps
 ```
 
 Debe aparecer:
@@ -169,25 +175,25 @@ http://localhost:8083/api/v1/categories
 Ver contenedores:
 
 ```powershell
-docker compose ps
+docker compose --project-directory . -f .docker/docker-compose.yml ps
 ```
 
 Ver logs de PostgreSQL:
 
 ```powershell
-docker compose logs -f postgres
+docker compose --project-directory . -f .docker/docker-compose.yml logs -f postgres
 ```
 
 Parar PostgreSQL sin borrar datos:
 
 ```powershell
-docker compose down
+docker compose --project-directory . -f .docker/docker-compose.yml down
 ```
 
 Parar PostgreSQL y borrar la base local:
 
 ```powershell
-docker compose down -v
+docker compose --project-directory . -f .docker/docker-compose.yml down -v
 ```
 
 Usa `down -v` solo si quieres reiniciar la base desde cero.
@@ -201,8 +207,8 @@ Puede pasar si ya habias levantado PostgreSQL antes con otro usuario o password.
 Si no tienes datos importantes, reinicia la base local:
 
 ```powershell
-docker compose down -v
-docker compose up -d postgres
+docker compose --project-directory . -f .docker/docker-compose.yml down -v
+docker compose --project-directory . -f .docker/docker-compose.yml up -d postgres
 ```
 
 Luego prueba DBeaver con:
@@ -228,8 +234,8 @@ docker ps
 Si es un contenedor viejo del mismo proyecto:
 
 ```powershell
-docker compose down
-docker compose up -d postgres
+docker compose --project-directory . -f .docker/docker-compose.yml down
+docker compose --project-directory . -f .docker/docker-compose.yml up -d postgres
 ```
 
 Si tienes PostgreSQL instalado directamente en tu PC usando el puerto `5432`, debes detenerlo o cambiar el puerto en `docker-compose.yml`.
@@ -241,7 +247,7 @@ Este error solo aparece si intentas levantar la API con Docker usando el profile
 Para solo base de datos, usa:
 
 ```powershell
-docker compose up -d postgres
+docker compose --project-directory . -f .docker/docker-compose.yml up -d postgres
 ```
 
 Si necesitas levantar la API con Docker, revisa que `.env` tenga:
@@ -255,19 +261,19 @@ JWT_SECRET=dev-local-jwt-secret-change-only-for-production-1234567890
 Por ahora no es el flujo recomendado para el equipo, pero se conserva por si alguien necesita probar todo dentro de Docker:
 
 ```powershell
-docker compose --profile app up -d --build
+docker compose --project-directory . -f .docker/docker-compose.yml --profile app up -d --build
 ```
 
 Ver estado:
 
 ```powershell
-docker compose --profile app ps
+docker compose --project-directory . -f .docker/docker-compose.yml --profile app ps
 ```
 
 Parar API + PostgreSQL:
 
 ```powershell
-docker compose --profile app down
+docker compose --project-directory . -f .docker/docker-compose.yml --profile app down
 ```
 
 ## 10. Produccion
@@ -283,12 +289,14 @@ SPRING_JPA_DDL_AUTO=update
 En produccion se debe usar `docker-compose.prod.yml` con variables reales:
 
 ```powershell
-docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+docker compose --project-directory . --env-file .env.prod -f .docker/docker-compose.prod.yml up -d --build
 ```
+
+> Pendiente: `docker-compose.prod.yml` no pasa `SPRING_PROFILES_ACTIVE` al contenedor, asi que la API arranca con el perfil `dev` y crea los usuarios de prueba. Agrega `SPRING_PROFILES_ACTIVE: prod` al servicio `app` antes de usarlo en un entorno expuesto.
 
 Recomendado para produccion:
 
 - Password fuerte para PostgreSQL.
 - `JWT_SECRET` largo, privado y diferente al local.
-- `SPRING_JPA_DDL_AUTO=validate`.
+- El perfil `prod` usa `ddl-auto=update` fijo en `application-prod.properties`: `SPRING_JPA_DDL_AUTO` no lo cambia.
 - Migraciones con Flyway o Liquibase cuando el esquema ya este definido.
