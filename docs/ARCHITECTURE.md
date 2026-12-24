@@ -18,24 +18,37 @@ La aplicación no está dividida en microservicios ni aplica aislamiento estrict
 
 ## 2. Estado real de los módulos
 
-No todos los módulos tienen el mismo nivel de implementación. Algunos exponen casos de uso completos y otros contienen únicamente el modelo JPA preparado para funcionalidades futuras.
+La mayoría de los módulos expone casos de uso completos. `audit` y `content` contienen únicamente el modelo JPA.
 
-| Módulo | Responsabilidad real | Estado actual |
+| Módulo | Responsabilidad | Estado actual |
 | --- | --- | --- |
-| `admin` | Registro de acciones administrativas mediante la entidad `AuditLog`. | Solo persistencia; no tiene controlador, servicio ni repositorio propio. |
-| `auth` | Registro, inicio de sesión tradicional y con Google, emisión de JWT, refresh tokens, cierre de sesión, carga de usuarios para Spring Security y limitación básica de intentos de autenticación. | Implementado con API, servicios, repositorio y filtros de seguridad. |
-| `booking` | Modelo de reservas para eventos y sesiones individuales, asistentes e historial de estados. | Solo entidades JPA; no expone API ni casos de uso. |
-| `catalog` | Datos maestros reutilizables. Actualmente modela ciudades (`City`) y especialidades profesionales (`Specialty`). | La consulta de ciudades está implementada; `Specialty` solo tiene entidad. No representa un catálogo general de ofertas o servicios. |
-| `category` | Administración y consulta de categorías que pueden asociarse a eventos. | Implementado con API, servicio, repositorio, DTOs y mapper. La lectura es pública y las escrituras requieren rol de administrador. |
-| `common` | Elementos transversales: configuración de seguridad y OpenAPI, inicialización de datos, excepciones globales, enumeraciones, auditoría base y utilidades de seguridad. | Infraestructura compartida activa. |
-| `content` | Modelo de secciones configurables para la página de inicio mediante `HomeSection`. | Solo entidad JPA; no tiene API ni servicio. |
-| `event` | Modelo de eventos, imágenes, profesionales y categorías asociadas. Implementa la gestión y consulta de ocurrencias calendarizadas de eventos. | Las ocurrencias tienen API y servicio; el evento principal y sus relaciones están modelados, pero no tienen un CRUD propio completo. |
-| `interaction` | Favoritos polimórficos mediante `Favorite` y `FavoriteId`. | Solo entidades JPA. No existen todavía mensajería, chat, comentarios ni valoraciones. |
-| `location` | Ubicaciones físicas utilizadas por eventos y sesiones. | Implementa una consulta pública de ubicaciones activas. |
-| `payment` | Modelo de órdenes de compra, ítems, pagos, métodos de pago, comprobantes y reembolsos. | Solo entidades JPA; no existe API, servicio ni integración con una pasarela de pagos. |
-| `profile` | Modelo de perfiles de clientes y especialistas, imágenes, redes sociales y especialidades del profesional. | Solo entidades JPA; no expone API ni casos de uso. |
-| `service` | Modelo de servicios individuales ofrecidos por especialistas, disponibilidad profesional y bloqueos de agenda. | Solo entidades JPA; no tiene API, servicio de aplicación ni repositorios propios. |
-| `user` | Usuarios, roles, registro de usuarios y consulta del usuario autenticado. | Implementado con controlador, servicio, repositorios, DTO y mapper. También da soporte al módulo `auth`. |
+| `appointment` | Citas de sesiones 1:1 entre clientes y profesionales. | API y servicio. |
+| `audit` | Registro de acciones administrativas mediante `AuditLog`. | Solo entidad; ningún otro módulo la usa. |
+| `auth` | Registro, inicio de sesión con contraseña y con Google, acceso de administradores, recuperación de contraseña, JWT, refresh tokens y límite de intentos. | API, servicios y filtros de seguridad. |
+| `booking` | Reservas de eventos: gestión del profesional y del administrador, cancelaciones, historial de estados y liberación programada de plazas vencidas. | API, servicios y tarea programada. |
+| `campaign` | Campañas promocionales, participaciones y sorteos. | API pública y de administración. |
+| `category` | Categorías de eventos. | API; lectura pública y escritura de administrador. |
+| `common` | Seguridad, OpenAPI, correo, datos iniciales, excepciones, enumeraciones y auditoría base. | Infraestructura compartida. |
+| `community` | Solicitudes para conectar con otras personas (`MatchRequest`). | API y servicio. |
+| `contact` | Envío del formulario de contacto por correo. | API pública. |
+| `content` | Secciones configurables de la portada (`HomeSection`). | Solo entidad; la portada se sirve desde `home`. |
+| `event` | Eventos, fechas, imágenes, mapa e itinerario. | API pública y de gestión. |
+| `experienceType` | Tipos de experiencia. | API; lectura pública. |
+| `home` | Secciones de eventos de la portada. | API pública. |
+| `interaction` | Eventos favoritos y seguimiento de profesionales. | API y servicio. |
+| `masterdata` | Ciudades, interés por ciudades, ubicaciones, técnicas y temas de trabajo. | API y servicios. |
+| `notification` | Notificaciones del usuario. | API y servicio. |
+| `oneToOneSession` | Servicios 1:1 que ofrecen los profesionales, su disponibilidad y sus bloqueos de agenda. | API pública y de gestión. |
+| `payment` | Órdenes, pagos, comprobantes y reservas del cliente. | API y servicio. **El cobro es simulado**: no hay una pasarela de pagos conectada. |
+| `professionalApplication` | Solicitudes para convertirse en profesional. | API y servicio. |
+| `profileCliente` | Perfil y preferencias del cliente. | API y servicio. |
+| `profileProfesional` | Perfil del profesional y directorio público. | API y servicios. |
+| `recommendation` | Recomendaciones de eventos. | API y servicios. |
+| `review` | Reseñas de eventos y comentarios en perfiles profesionales. | API y servicios. |
+| `rewards` | Puntos por asistencia. | API de consulta y servicio. |
+| `support` | Tickets de soporte, adjuntos y solicitudes de reembolso. | API y servicios. Aprobar un reembolso no devuelve dinero: `RefundGateway` no tiene implementación. |
+| `travel` | Ubicación de referencia del cliente y traslado a los eventos. | API y servicio. |
+| `user` | Usuarios, roles y consulta del usuario autenticado. | API y servicio; da soporte a `auth`. |
 
 ## 3. Organización interna
 
@@ -55,7 +68,7 @@ mi_modulo/
 └── security/     # Solo cuando el dominio necesita componentes de seguridad.
 ```
 
-Esta estructura es una convención, no una descripción de todos los paquetes existentes. Los módulos que hoy solo contienen entidades deberán incorporar las demás capas cuando se implementen sus casos de uso.
+Esta estructura es una convención, no una descripción de todos los paquetes existentes. Algunos módulos pequeños, como `appointment`, `contact` y `travel`, reúnen sus clases en un solo paquete.
 
 ## 4. Flujo de una petición
 
@@ -105,11 +118,12 @@ Estas convenciones orientan la evolución del proyecto. No deben interpretarse c
 ## 6. Persistencia
 
 - La base de datos principal es **PostgreSQL**.
-- Las tablas, columnas, restricciones, índices y secuencias usan nombres ingleses en `snake_case` desde la migración V2.
+- Las tablas, columnas, restricciones, índices y secuencias usan nombres ingleses en `snake_case`.
 - El acceso a datos utiliza **Spring Data JPA / Hibernate**.
 - `spring.jpa.open-in-view=false`, por lo que las relaciones necesarias deben resolverse dentro de la capa de servicio y de su transacción.
-- Hibernate valida o administra el esquema según `SPRING_JPA_DDL_AUTO`; en los despliegues Docker el valor predeterminado es `validate`.
-- **Flyway** es el mecanismo oficial para cambiar el esquema. Las migraciones viven en `src/main/resources/db/migration` y deben ser versionadas e inmutables una vez aplicadas en un entorno compartido.
+- Hibernate crea y actualiza el esquema a partir de las entidades. El perfil `dev` usa `SPRING_JPA_DDL_AUTO` (`update` si no se define); los archivos de Docker Compose le pasan `validate` por defecto. El perfil `prod` tiene `update` fijo e ignora esa variable.
+- **El proyecto no usa Flyway ni otra herramienta de migraciones**: no hay dependencia en `pom.xml` ni scripts SQL versionados.
+- `update` agrega tablas y columnas, pero no elimina ni renombra las existentes ni amplía las restricciones `CHECK` de los enums. Esos cambios se hacen con clases `ApplicationRunner` que se ejecutan en cada arranque, por lo que deben poder repetirse sin efectos adicionales. Ejemplos: `EventBookingStatusSchemaMigration`, `BookingStatusSchemaMigration` y `NotificationSchemaMigration`.
 - `AuditableEntity` centraliza campos de auditoría comunes para las entidades que heredan de ella.
 - `SensitiveStringCryptoConverter` cifra campos sensibles que utilizan ese convertidor mediante la clave externa `APP_FIELD_ENCRYPTION_KEY`.
 
@@ -123,12 +137,12 @@ Estas convenciones orientan la evolución del proyecto. No deben interpretarse c
 - `AuthTokenFilter` procesa el JWT antes de `UsernamePasswordAuthenticationFilter`.
 - `AuthRateLimitFilter` aplica una limitación en memoria a las rutas de autenticación. Al ser local al proceso, no constituye un límite distribuido entre varias instancias.
 - La autorización combina reglas HTTP en `SecurityConfig` y reglas por método con `@PreAuthorize`.
-- Son públicos los endpoints de autenticación, salud, OpenAPI y las consultas públicas configuradas para categorías, ocurrencias, ubicaciones y ciudades. El resto requiere autenticación salvo que se agregue una regla explícita.
+- Son públicos los endpoints de autenticación, salud, OpenAPI y las consultas públicas configuradas en `SecurityConfig` (por ejemplo, eventos, categorías, ciudades, directorio profesional, reseñas y campañas), además del formulario de contacto y el interés por ciudades. El resto requiere autenticación salvo que se agregue una regla explícita.
 - Los secretos y credenciales se obtienen de variables de entorno; no deben almacenarse en el repositorio.
 
 ## 8. API y contratos
 
-- La API utiliza el prefijo `/api/v1`.
+- La API utiliza el prefijo `/api/v1`, salvo `/api/auth`, `/api/users` y `/api/contact`.
 - Los payloads de entrada se validan con Jakarta Bean Validation y `@Valid` cuando corresponde.
 - Los contratos HTTP deben definirse con DTOs. Los DTOs de entrada y salida pueden ser distintos cuando sus responsabilidades difieran.
 - Los mappers actuales usan `@Mapper(componentModel = "spring")` para integrarse con la inyección de dependencias.
@@ -144,7 +158,6 @@ Estas convenciones orientan la evolución del proyecto. No deben interpretarse c
 - Spring Data JPA / Hibernate.
 - Spring Security.
 - PostgreSQL 17 en la configuración Docker actual.
-- Flyway.
 - MapStruct 1.5.5.Final y Lombok.
 - JJWT 0.12.6.
 - Springdoc OpenAPI 2.8.16.
@@ -155,7 +168,7 @@ Estas convenciones orientan la evolución del proyecto. No deben interpretarse c
 ## 10. Convenciones para una nueva funcionalidad
 
 1. Ubicar la funcionalidad en el módulo propietario del concepto de negocio.
-2. Crear una migración Flyway si cambia el esquema de base de datos.
+2. Si cambia el esquema, comprobar que `ddl-auto=update` lo resuelve. Si no, por ejemplo al agregar un valor a un enum, crear un `ApplicationRunner` que pueda repetirse sin efectos adicionales.
 3. Agregar o ajustar las entidades y repositorios necesarios.
 4. Definir DTOs de entrada y salida con sus validaciones.
 5. Crear el mapper cuando exista conversión entre DTOs y entidades.
@@ -167,6 +180,10 @@ Estas convenciones orientan la evolución del proyecto. No deben interpretarse c
 
 ## 11. Límites actuales
 
-La presencia de entidades o tablas no implica que una funcionalidad esté disponible para el cliente. En particular, reservas, pagos, perfiles, contenido, favoritos y servicios individuales están modelados en persistencia, pero todavía no cuentan con una API completa en este repositorio.
+La presencia de entidades o tablas no implica que una funcionalidad esté disponible. En particular:
 
-Este documento debe actualizarse conforme se implementen esos casos de uso para conservar una descripción verificable del sistema.
+- Los pagos son simulados y los reembolsos aprobados no devuelven dinero.
+- `AuditLog` y `HomeSection` están modelados, pero ningún caso de uso los utiliza.
+- Sin migraciones versionadas, no queda un historial de los cambios del esquema ni una forma automática de revertirlos.
+
+Este documento debe actualizarse cuando cambien los módulos o el esquema para conservar una descripción verificable del sistema.
