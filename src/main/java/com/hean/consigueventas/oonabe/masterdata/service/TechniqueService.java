@@ -1,5 +1,6 @@
 package com.hean.consigueventas.oonabe.masterdata.service;
 
+import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.masterdata.dto.Admin.TechniqueAdminDTO;
 import com.hean.consigueventas.oonabe.masterdata.dto.User.TechniquePublicDTO;
 import com.hean.consigueventas.oonabe.masterdata.entity.Technique;
@@ -59,7 +60,7 @@ public class TechniqueService {
         Technique technique = techniqueRepository
                 .findByNameIgnoreCaseAndActiveTrue(normalizedName)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Técnica activa no encontrada con nombre: "
                                         + normalizedName
                         )
@@ -102,7 +103,7 @@ public class TechniqueService {
     ) {
         Technique existingTechnique = techniqueRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Técnica no encontrada con ID: " + id
                         )
                 );
@@ -137,7 +138,7 @@ public class TechniqueService {
     public void deactivateTechnique(Long id) {
         Technique technique = techniqueRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Técnica no encontrada con ID: " + id
                         )
                 );

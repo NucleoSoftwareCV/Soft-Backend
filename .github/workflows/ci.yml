@@ -37,3 +37,11 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           retention-days: 7
+
+      - name: Publicar cobertura
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-jacoco
+          path: target/site/jacoco/
+          retention-days: 7

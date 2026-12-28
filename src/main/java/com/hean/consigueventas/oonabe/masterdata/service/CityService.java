@@ -1,5 +1,6 @@
 package com.hean.consigueventas.oonabe.masterdata.service;
 
+import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.masterdata.dto.Admin.CityAdminDTO;
 import com.hean.consigueventas.oonabe.masterdata.dto.User.CityPublicDTO;
 import com.hean.consigueventas.oonabe.masterdata.entity.City;
@@ -78,7 +79,7 @@ public class CityService {
     public CityAdminDTO updateCity(Long id, CityAdminDTO cityAdminDTO) {
         City existingCity = cityRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException("Ciudad no encontrada con ID: " + id)
+                        new ResourceNotFoundException("Ciudad no encontrada con ID: " + id)
                 );
 
         String name = cityAdminDTO.name().trim();
@@ -107,7 +108,7 @@ public class CityService {
     public void deleteCity(Long id) {
         City city = cityRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException("Ciudad no encontrada con ID: " + id)
+                        new ResourceNotFoundException("Ciudad no encontrada con ID: " + id)
                 );
         cityRepository.delete(city);
     }
