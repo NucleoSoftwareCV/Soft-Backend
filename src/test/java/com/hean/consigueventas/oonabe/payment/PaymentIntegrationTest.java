@@ -5,8 +5,6 @@ import com.hean.consigueventas.oonabe.common.enums.PurchaseItemType;
 import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.event.entity.EventOccurrence;
 import com.hean.consigueventas.oonabe.event.repository.EventOccurrenceRepository;
-import com.hean.consigueventas.oonabe.oneToOneSession.entity.OneToOneService;
-import com.hean.consigueventas.oonabe.oneToOneSession.repository.OneToOneServiceRepository;
 import com.hean.consigueventas.oonabe.payment.domain.PurchaseOrderStatus;
 import com.hean.consigueventas.oonabe.payment.dto.CheckoutItemDto;
 import com.hean.consigueventas.oonabe.payment.dto.CheckoutRequestDto;
@@ -57,9 +55,6 @@ class PaymentIntegrationTest {
     private EventOccurrenceRepository eventOccurrenceRepository;
 
     @Autowired
-    private OneToOneServiceRepository oneToOneServiceRepository;
-
-    @Autowired
     private PurchaseOrderRepository purchaseOrderRepository;
 
     @Autowired
@@ -102,21 +97,7 @@ class PaymentIntegrationTest {
     @Test
     void authenticatedUserCanCheckoutAndPaySuccessfully() throws Exception {
         // 1. Obtener ítems reales de la base de datos
-        List<EventOccurrence> occurrences = eventOccurrenceRepository.findAll();
-        List<OneToOneService> services = oneToOneServiceRepository.findAll();
-
-        org.assertj.core.api.Assertions.assertThat(occurrences).isNotEmpty();
-        org.assertj.core.api.Assertions.assertThat(services).isNotEmpty();
-
-        java.time.Instant startsAt = java.time.Instant.now().plus(java.time.Duration.ofDays(1));
-        EventOccurrence occurrence = occurrences.get(0);
-        occurrence.setStatus(com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus.PROGRAMADA);
-        occurrence.setStartsAt(startsAt);
-        occurrence.setEndsAt(startsAt.plus(java.time.Duration.ofHours(2)));
-        occurrence.setReservedSpots(0);
-        occurrence.setCapacity(Math.max(occurrence.getCapacity(), 10));
-        eventOccurrenceRepository.saveAndFlush(occurrence);
-        OneToOneService service = services.get(0);
+        EventOccurrence occurrence = bookableDate();
 
         // 2. Armar el request de Checkout
         CheckoutRequestDto checkoutRequest = new CheckoutRequestDto();
@@ -125,12 +106,7 @@ class PaymentIntegrationTest {
         item1.setReferenceId(occurrence.getId());
         item1.setQuantity((short) 2);
 
-        CheckoutItemDto item2 = new CheckoutItemDto();
-        item2.setItemType(PurchaseItemType.SESION);
-        item2.setReferenceId(service.getId());
-        item2.setQuantity((short) 1);
-
-        checkoutRequest.setItems(List.of(item1, item2));
+        checkoutRequest.setItems(List.of(item1));
         checkoutRequest.setBillingName("Test Billing Name");
         checkoutRequest.setBillingAddress("Test Billing Address 123");
 
@@ -143,17 +119,14 @@ class PaymentIntegrationTest {
                 .andExpect(jsonPath("$.code").exists())
                 .andExpect(jsonPath("$.status").value(PurchaseOrderStatus.ABIERTA.name()))
                 .andExpect(jsonPath("$.items").isArray())
-                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items.length()").value(1))
                 .andReturn();
 
         String responseBody = checkoutResult.getResponse().getContentAsString();
         String orderCode = objectMapper.readTree(responseBody).get("code").asText();
 
         // El profesional acepta la solicitud antes de que se pueda pagar
-        var booking = eventBookingRepository.findLockedByOrderId(purchaseOrderRepository.findByCode(orderCode).orElseThrow().getId()).getFirst();
-        professionalBookingService.decide(occurrence.getEvent().getSpecialist().getUser().getId(), booking.getCode(),
-                new com.hean.consigueventas.oonabe.booking.dto.ProfessionalBookingDtos.Decision(
-                        com.hean.consigueventas.oonabe.common.enums.BookingStatus.ACEPTADA, null));
+        accept(orderCode, occurrence);
 
         // 4. Pagar orden simulando Tarjeta exitosa
         String cardPaymentPayload = """
@@ -203,8 +176,8 @@ class PaymentIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(customerProfileRepository.findByUserId(fresh.getId())).isEmpty();
 
         CheckoutItemDto item = new CheckoutItemDto();
-        item.setItemType(PurchaseItemType.SESION);
-        item.setReferenceId(oneToOneServiceRepository.findAll().getFirst().getId());
+        item.setItemType(PurchaseItemType.EVENTO);
+        item.setReferenceId(bookableDate().getId());
         item.setQuantity((short) 1);
         CheckoutRequestDto checkoutRequest = new CheckoutRequestDto();
         checkoutRequest.setItems(List.of(item));
@@ -223,13 +196,12 @@ class PaymentIntegrationTest {
 
     @Test
     void paymentWithRejectedCardReturnsError() throws Exception {
-        List<OneToOneService> services = oneToOneServiceRepository.findAll();
-        OneToOneService service = services.get(0);
+        EventOccurrence occurrence = bookableDate();
 
         CheckoutRequestDto checkoutRequest = new CheckoutRequestDto();
         CheckoutItemDto item = new CheckoutItemDto();
-        item.setItemType(PurchaseItemType.SESION);
-        item.setReferenceId(service.getId());
+        item.setItemType(PurchaseItemType.EVENTO);
+        item.setReferenceId(occurrence.getId());
         item.setQuantity((short) 1);
         checkoutRequest.setItems(List.of(item));
 
@@ -241,6 +213,8 @@ class PaymentIntegrationTest {
                 .andReturn();
 
         String orderCode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString()).get("code").asText();
+
+        accept(orderCode, occurrence);
 
         // Pagar orden con tarjeta que termina en 4444 (Simulación de rechazo)
         String cardPaymentPayload = """
@@ -265,5 +239,23 @@ class PaymentIntegrationTest {
         // La orden debe seguir ABIERTA para reintentar
         PurchaseOrder order = purchaseOrderRepository.findByCode(orderCode).orElseThrow();
         org.assertj.core.api.Assertions.assertThat(order.getStatus()).isEqualTo(PurchaseOrderStatus.ABIERTA);
+    }
+
+    private EventOccurrence bookableDate() {
+        java.time.Instant startsAt = java.time.Instant.now().plus(java.time.Duration.ofDays(1));
+        EventOccurrence occurrence = eventOccurrenceRepository.findAll().getFirst();
+        occurrence.setStatus(com.hean.consigueventas.oonabe.common.enums.EventOccurrenceStatus.PROGRAMADA);
+        occurrence.setStartsAt(startsAt);
+        occurrence.setEndsAt(startsAt.plus(java.time.Duration.ofHours(2)));
+        occurrence.setReservedSpots(0);
+        occurrence.setCapacity(Math.max(occurrence.getCapacity(), 10));
+        return eventOccurrenceRepository.saveAndFlush(occurrence);
+    }
+
+    private void accept(String orderCode, EventOccurrence occurrence) {
+        var booking = eventBookingRepository.findLockedByOrderId(purchaseOrderRepository.findByCode(orderCode).orElseThrow().getId()).getFirst();
+        professionalBookingService.decide(occurrence.getEvent().getSpecialist().getUser().getId(), booking.getCode(),
+                new com.hean.consigueventas.oonabe.booking.dto.ProfessionalBookingDtos.Decision(
+                        com.hean.consigueventas.oonabe.common.enums.BookingStatus.ACEPTADA, null));
     }
 }

@@ -42,6 +42,7 @@ class SpecialistProfileManagementIntegrationTest {
     private static final String URL = "/api/v1/specialist-profiles";
     private static final String ANA = "specialist_ana";
     private static final String CARLOS = "specialist_carlos";
+    private static final String NOT_A_WEB_ADDRESS = "javascript:alert(1)";
     private static final String COMPLETE = """
             {"publicName":"%s","profileCategory":"centro","biography":"Bio","description":"Descripción",
              "whatsappPhone":"+51987654321","phoneNumber":"987654321"}""";
@@ -65,6 +66,21 @@ class SpecialistProfileManagementIntegrationTest {
         ana.setApprovalStatus(ApprovalStatus.APROBADO);
         ana.setPublicationStatus(PublicationStatus.PUBLICADO);
         em.flush();
+    }
+
+    @Test
+    void linksMustBeWebAddresses() throws Exception {
+        for (String link : new String[]{NOT_A_WEB_ADDRESS, "data:text/html,hola", " JavaScript:alert(1)", "java\\tscript:alert(1)"}) {
+            as(ANA, HttpMethod.PUT, URL + "/me/social-links",
+                    "{\"platform\":\"INSTAGRAM\",\"profileUrl\":\"" + link + "\"}").andExpect(status().isBadRequest());
+            as(ANA, HttpMethod.PATCH, URL + "/me", "{\"website\":\"" + link + "\"}").andExpect(status().isBadRequest());
+        }
+        as(ANA, HttpMethod.PUT, URL + "/me", COMPLETE.formatted("Ana").replace("{", "{\"website\":\"" + NOT_A_WEB_ADDRESS + "\","))
+                .andExpect(status().isBadRequest());
+        as(ANA, HttpMethod.PATCH, URL + "/me", "{\"website\":\"http://example.test/ana\"}")
+                .andExpect(jsonPath("$.website").value("http://example.test/ana"));
+        as(ANA, HttpMethod.PATCH, URL + "/me", "{\"website\":\"www.example.test\"}")
+                .andExpect(jsonPath("$.website").value("https://www.example.test"));
     }
 
     // --- Crear y editar -----------------------------------------------------------------------

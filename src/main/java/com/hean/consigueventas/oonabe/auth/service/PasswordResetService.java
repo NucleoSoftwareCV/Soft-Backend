@@ -6,7 +6,10 @@ import com.hean.consigueventas.oonabe.common.email.EmailService;
 import com.hean.consigueventas.oonabe.common.exception.BusinessLogicException;
 import com.hean.consigueventas.oonabe.user.entity.User;
 import com.hean.consigueventas.oonabe.user.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +25,7 @@ import java.util.UUID;
 @Service
 public class PasswordResetService {
 
+    private static final Logger logger = LoggerFactory.getLogger(PasswordResetService.class);
     private static final Duration TOKEN_TTL = Duration.ofHours(1);
 
     private final PasswordResetTokenRepository tokenRepository;
@@ -62,7 +66,12 @@ public class PasswordResetService {
             tokenRepository.save(token);
 
             String resetLink = frontendUrl + "/auth/reset-password?token=" + rawToken;
-            emailService.sendPasswordResetEmail(user.getEmail(), resetLink);
+            try {
+                emailService.sendPasswordResetEmail(user.getEmail(), resetLink);
+            } catch (MailException ex) {
+                // La respuesta debe ser la misma exista o no la cuenta.
+                logger.error("No se pudo enviar el correo de recuperación del usuario {}", user.getId(), ex);
+            }
         });
     }
 

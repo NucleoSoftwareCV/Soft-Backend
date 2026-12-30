@@ -126,6 +126,48 @@ class OneToOneManagementIntegrationTest {
     }
 
     @Test
+    void replacingACoverNeverDeletesTheCoverOfAnotherSession() throws Exception {
+        OneToOneService service = serviceForSpecialist("specialist_ana");
+        long another = service.getId() + 100_000;
+        String url = images.saveSessionCoverImage(cover(), another);
+        java.nio.file.Path file = java.nio.file.Path.of("images/profile-images", url.substring("/images/profile-images/".length()));
+        String own = null;
+        try {
+            service.setImageUrl(url);
+            own = upload(service);
+            org.assertj.core.api.Assertions.assertThat(file).exists();
+
+            String replaced = own;
+            own = upload(service);
+            org.assertj.core.api.Assertions.assertThat(
+                    java.nio.file.Path.of("images/profile-images", replaced.substring("/images/profile-images/".length())))
+                    .doesNotExist();
+        } finally {
+            images.deleteImage(url);
+            images.deleteImage(own);
+            java.nio.file.Files.deleteIfExists(file.getParent());
+            java.nio.file.Files.deleteIfExists(file.getParent().getParent());
+        }
+    }
+
+    @Autowired
+    private com.hean.consigueventas.oonabe.profileProfesional.service.LocalImageStorageService images;
+
+    private String upload(OneToOneService service) throws Exception {
+        String body = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/api/v1/one-to-one-services/{id}/image", service.getId()).file(cover())
+                        .with(user(principal("specialist_ana"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.read(body, "$.imageUrl");
+    }
+
+    private static org.springframework.mock.web.MockMultipartFile cover() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1200, 900, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", bytes);
+        return new org.springframework.mock.web.MockMultipartFile("file", "portada.png", "image/png", bytes.toByteArray());
+    }
+
+    @Test
     void ownerProfessionalCanToggleStatus() throws Exception {
         OneToOneService anaService = serviceForSpecialist("specialist_ana");
 

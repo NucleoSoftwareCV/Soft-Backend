@@ -58,7 +58,7 @@ public class AppointmentService {
             if(a.getLocation()!=null && (s.getModality()==SessionModality.ONLINE || !Boolean.TRUE.equals(a.getLocation().getIsActive())
                 || (s.getLocation()!=null && !s.getLocation().getId().equals(a.getLocation().getId())))) continue;
             openings.add(new Opening(a.getDayOfWeek(),a.getStartTime(),a.getEndTime(),a.getValidFrom(),a.getValidUntil(),
-                    a.getLocation()==null?null:a.getLocation().getId(),a.getBreakMinutes(),a.getVirtualUrl()));
+                    a.getLocation()==null?null:a.getLocation().getId(),a.getBreakMinutes()));
             var l=a.getLocation();
             if(l!=null && Boolean.TRUE.equals(l.getIsActive()) && (a.getValidUntil()==null || !a.getValidUntil().isBefore(today()))
                 && (s.getLocation()==null || s.getLocation().getId().equals(l.getId()))) venues.put(l.getId(),venue(l));

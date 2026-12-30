@@ -12,7 +12,7 @@ public final class AppointmentDtos {
     public record Venue(Long id, String name, String address) {}
     public record Opening(int dayOfWeek, LocalTime startTime, LocalTime endTime,
                           LocalDate validFrom, LocalDate validUntil, Long locationId,
-                          int breakMinutes, String virtualUrl) {}
+                          int breakMinutes) {}
     public record Options(Long serviceId, String title, String professionalName, int durationMinutes,
                           BigDecimal price, String currency, List<SessionModality> modalities,
                           List<Venue> venues, String timeZone, LocalDate minDate, LocalDate maxDate, List<Opening> openings) {}

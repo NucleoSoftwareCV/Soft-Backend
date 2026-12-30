@@ -103,7 +103,7 @@ class AppointmentIntegrationTest {
         assertThat(slots.slots()).extracting(Slot::startsAt).containsExactly(start,start.plusSeconds(3600),start.plusSeconds(7200));
         assertThat(appointments.availability(service.getId(),day.plusDays(1),SessionModality.ONLINE,null).slots()).isEmpty();
     }
-    @Test void appliesBreaksAndRevealsTheConfiguredMeetOnlyAfterConfirmation() {
+    @Test void appliesBreaksAndRevealsTheConfiguredMeetOnlyAfterConfirmation() throws Exception {
         var onlineRule=appointments.rules(fixture.professional().getId()).stream()
                 .filter(rule->rule.venue()==null).findFirst().orElseThrow();
         appointments.removeRule(fixture.professional().getId(),onlineRule.id());
@@ -113,6 +113,9 @@ class AppointmentIntegrationTest {
 
         assertThat(appointments.availability(service.getId(),day,SessionModality.ONLINE,null).slots())
                 .extracting(Slot::startsAt).containsExactly(start,start.plusSeconds(4500));
+        mvc.perform(get("/api/v1/appointments/services/{id}",service.getId()).with(user(principal(fixture.client().getId(),"USER"))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("meet.google.com"))));
         var pending=request();
         assertThat(pending.virtualUrl()).isNull();
         var confirmed=confirm(pending);

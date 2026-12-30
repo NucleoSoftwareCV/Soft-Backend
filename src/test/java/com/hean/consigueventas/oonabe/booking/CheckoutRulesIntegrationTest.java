@@ -106,6 +106,45 @@ class CheckoutRulesIntegrationTest {
         orderSeats("1").andExpect(status().isBadRequest());
     }
 
+    @Test void onlyADateThatExistsCanBeOrdered() throws Exception {
+        long session = em.createQuery("select min(s.id) from OneToOneService s", Long.class).getSingleResult();
+        long withoutDates = eventWithoutDates();
+        order("{\"items\":[{\"itemType\":\"SESION\",\"referenceId\":" + session + ",\"quantity\":1}]}")
+                .andExpect(status().isBadRequest());
+        order("{\"items\":[{\"itemType\":\"EVENTO\",\"referenceId\":" + withoutDates + ",\"quantity\":1}]}")
+                .andExpect(status().isNotFound());
+    }
+
+    @Test void thereCannotBeMoreAttendeesThanSeats() throws Exception {
+        String attendee = "{\"name\":\"Ana\",\"email\":\"ana@example.test\"}";
+        String body = "{\"items\":[{\"itemType\":\"EVENTO\",\"referenceId\":" + fixture.occurrence().getId()
+                + ",\"quantity\":1,\"attendees\":[%s]}]}";
+        order(body.formatted(attendee + "," + attendee)).andExpect(status().isBadRequest());
+        assertThat(fixture.occurrence().getReservedSpots()).isZero();
+        order(body.formatted(attendee)).andExpect(status().isCreated());
+    }
+
+    /** Un evento publicado sin fechas cuyo número no coincide con el de ninguna fecha. */
+    private long eventWithoutDates() {
+        var source = fixture.occurrence().getEvent();
+        long lastDate = em.createQuery("select max(o.id) from EventOccurrence o", Long.class).getSingleResult();
+        long id;
+        do {
+            var event = new com.hean.consigueventas.oonabe.event.entity.Event();
+            event.setTitle("Sin fechas");
+            event.setDescription("Evento sin fechas");
+            event.setCategory(source.getCategory());
+            event.setSpecialist(source.getSpecialist());
+            event.setModality(source.getModality());
+            event.setPriceFrom(source.getPriceFrom());
+            event.setStatus(EventStatus.PUBLICADO);
+            event.setPaymentMethod(source.getPaymentMethod());
+            em.persist(event);
+            id = event.getId();
+        } while (id <= lastDate);
+        return id;
+    }
+
     // --- Dueño de la orden y pago único -------------------------------------------------------
 
     @Test void nobodyElsePaysTheOrderOrReadsItsReceipt() throws Exception {
