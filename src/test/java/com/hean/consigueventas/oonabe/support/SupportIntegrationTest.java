@@ -647,4 +647,86 @@ class SupportIntegrationTest {
                                                         999))))
                 .andExpect(status().isForbidden());
     }
+
+    private org.springframework.test.web.servlet.ResultActions decide(long id, String decision, String body)
+            throws Exception {
+        return mvc.perform(as(patch(BASE + "/admin/refunds/" + id + "/" + decision), admin).content(body));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions requestRefund(String amount) throws Exception {
+        return mvc.perform(
+                as(post(BASE + "/refunds"), owner)
+                        .content(
+                                json.writeValueAsString(
+                                        Map.of(
+                                                "transactionId", payment.getId(),
+                                                "requestedAmount", amount,
+                                                "reason", "OTHER",
+                                                "description", "Prueba"))));
+    }
+
+    @Test
+    void aFullyRefundedPaymentCannotBeRefundedAgain() throws Exception {
+        decide(refund("100.00", owner), "approve", "{\"approvedAmount\":100,\"reason\":\"Corresponde\"}")
+                .andExpect(status().isOk());
+        requestRefund("0.01").andExpect(status().isBadRequest());
+        mvc.perform(as(get(BASE + "/operations/my"), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].eligibleAmount").value(0));
+    }
+
+    @Test
+    void partialRefundsNeverAddUpToMoreThanThePayment() throws Exception {
+        decide(refund("80.00", owner), "approve", "{\"approvedAmount\":30,\"reason\":\"Parcial\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.approvedAmount").value(30));
+        requestRefund("70.01").andExpect(status().isBadRequest());
+        requestRefund("70.00").andExpect(status().isOk());
+        requestRefund("0.01").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aRejectedRefundFreesItsAmount() throws Exception {
+        decide(refund("100.00", owner), "reject", "{\"reason\":\"No corresponde\"}").andExpect(status().isOk());
+        requestRefund("100.00").andExpect(status().isOk());
+    }
+
+    @Test
+    void aDecidedRefundCannotBeDecidedOrEvaluatedAgain() throws Exception {
+        long id = refund("50.00", owner);
+        mvc.perform(as(patch(BASE + "/admin/refunds/" + id + "/evaluate"), admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EN_EVALUACION"));
+        decide(id, "reject", "{\"reason\":\"No corresponde\"}").andExpect(status().isOk());
+
+        decide(id, "approve", "{\"approvedAmount\":50,\"reason\":\"Cambio\"}").andExpect(status().isBadRequest());
+        mvc.perform(as(patch(BASE + "/admin/refunds/" + id + "/evaluate"), admin)).andExpect(status().isBadRequest());
+        assertEquals(RefundStatus.RECHAZADO, refunds.findById(id).orElseThrow().getStatus());
+    }
+
+    @Test
+    void refundAmountsMustBePositive() throws Exception {
+        for (String amount : List.of("0", "-10", "10.001")) {
+            requestRefund(amount).andExpect(status().isBadRequest());
+        }
+        long id = refund("50.00", owner);
+        decide(id, "approve", "{\"approvedAmount\":-1,\"reason\":\"Error\"}").andExpect(status().isBadRequest());
+        decide(id, "approve", "{\"reason\":\"Sin importe\"}").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void anotherUserCannotSeeTheRefundNorAnswerTheTicket() throws Exception {
+        long refundId = refund("50.00", owner);
+        long ticketId = refunds.findById(refundId).orElseThrow().getTicket().getId();
+        mvc.perform(as(get(BASE + "/refunds/" + refundId), owner)).andExpect(status().isOk());
+        mvc.perform(as(get(BASE + "/refunds/" + refundId), other)).andExpect(status().isForbidden());
+        mvc.perform(as(get(BASE + "/admin/refunds/" + refundId), owner)).andExpect(status().isForbidden());
+        mvc.perform(as(get(BASE + "/admin/refunds"), owner)).andExpect(status().isForbidden());
+        mvc.perform(as(patch(BASE + "/admin/refunds/" + refundId + "/evaluate"), owner))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        as(post(BASE + "/tickets/" + ticketId + "/responses"), other)
+                                .content("{\"message\":\"Hola\"}"))
+                .andExpect(status().isForbidden());
+    }
 }

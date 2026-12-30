@@ -142,7 +142,8 @@ public class OneToOneSessionService {
         OneToOneService entity = findServiceById(id);
         validateOwner(entity, userId);
 
-        if (entity.getImageUrl() != null) {
+        // La dirección la puede editar el profesional: solo se borra un archivo de esta misma sesión.
+        if (entity.getImageUrl() != null && entity.getImageUrl().contains("/" + id + "/session-cover/")) {
             imageStorageService.deleteImage(entity.getImageUrl());
         }
 

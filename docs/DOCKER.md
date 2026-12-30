@@ -292,7 +292,7 @@ En produccion se debe usar `docker-compose.prod.yml` con variables reales:
 docker compose --project-directory . --env-file .env.prod -f .docker/docker-compose.prod.yml up -d --build
 ```
 
-> Pendiente: `docker-compose.prod.yml` no pasa `SPRING_PROFILES_ACTIVE` al contenedor, asi que la API arranca con el perfil `dev` y crea los usuarios de prueba. Agrega `SPRING_PROFILES_ACTIVE: prod` al servicio `app` antes de usarlo en un entorno expuesto.
+> `docker-compose.prod.yml` arranca la API con el perfil `prod`. En cualquier otro servidor define `SPRING_PROFILES_ACTIVE=prod`: sin esa variable arranca con `dev` y crea usuarios de prueba.
 
 Recomendado para produccion:
 

@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.util.List;
@@ -16,6 +17,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class AuthRateLimitFilter extends OncePerRequestFilter {
+
+    private static final int MAX_BUCKETS = 10_000;
 
     private final int maxAttempts;
     private final long windowMillis;
@@ -44,6 +47,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         String key = clientKey(request);
         long now = System.currentTimeMillis();
+        if (buckets.size() >= MAX_BUCKETS) {
+            buckets.values().removeIf(bucket -> now - bucket.windowStartedAt >= windowMillis);
+        }
         Bucket bucket = buckets.compute(key, (ignored, current) -> {
             if (current == null || now - current.windowStartedAt >= windowMillis) {
                 return new Bucket(now, 1);
@@ -55,7 +61,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             response.setStatus(429);
             response.setContentType("application/problem+json");
             response.getWriter().write("""
-                    {"type":"https://api.oona.local/errors/rate-limit","title":"Demasiadas solicitudes","status":429,"detail":"Demasiados intentos de autenticación. Intenta nuevamente mas tarde.","message":"Demasiados intentos de autenticación. Intenta nuevamente mas tarde."}
+                    {"type":"https://api.oona.local/errors/rate-limit","title":"Demasiadas solicitudes","status":429,"detail":"Demasiados intentos. Intenta nuevamente mas tarde.","message":"Demasiados intentos. Intenta nuevamente mas tarde."}
                     """);
             return;
         }
@@ -67,8 +73,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
             return false;
         }
-        String path = request.getRequestURI();
-        return path.equals("/api/auth/login")
+        String path = path(request);
+        return path.equals("/api/contact/email")
+                || path.equals("/api/auth/login")
                 || path.equals("/api/auth/register")
                 || path.equals("/api/auth/refresh-token")
                 || path.equals("/api/auth/forgot-password")
@@ -86,7 +93,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         String ip = (trustedProxies.contains(remoteAddr) && forwardedFor != null && !forwardedFor.isBlank())
                 ? forwardedFor.split(",")[0].trim()
                 : remoteAddr;
-        return ip + ":" + request.getRequestURI();
+        return ip + ":" + path(request);
+    }
+
+    /** Ruta ya decodificada, la misma que usa Spring para elegir el controlador. */
+    private static String path(HttpServletRequest request) {
+        return UrlPathHelper.defaultInstance.getPathWithinApplication(request);
     }
 
     private record Bucket(long windowStartedAt, int attempts) {

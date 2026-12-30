@@ -11,11 +11,8 @@ import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException
 import com.hean.consigueventas.oonabe.event.entity.Event;
 import com.hean.consigueventas.oonabe.event.entity.EventOccurrence;
 import com.hean.consigueventas.oonabe.event.repository.EventOccurrenceRepository;
-import com.hean.consigueventas.oonabe.event.repository.EventRepository;
 import com.hean.consigueventas.oonabe.notification.domain.NotificationType;
 import com.hean.consigueventas.oonabe.notification.service.NotificationService;
-import com.hean.consigueventas.oonabe.oneToOneSession.entity.OneToOneService;
-import com.hean.consigueventas.oonabe.oneToOneSession.repository.OneToOneServiceRepository;
 import com.hean.consigueventas.oonabe.payment.domain.DigitalReceiptStatus;
 import com.hean.consigueventas.oonabe.payment.domain.PaymentStatus;
 import com.hean.consigueventas.oonabe.payment.domain.PurchaseOrderStatus;
@@ -76,8 +73,6 @@ public class PaymentService {
     private final TemporaryCustomerProfileRepository customerProfileRepository;
     private final UserRepository userRepository;
     private final EventOccurrenceRepository eventOccurrenceRepository;
-    private final EventRepository eventRepository;
-    private final OneToOneServiceRepository oneToOneServiceRepository;
     private final EventBookingRepository eventBookingRepository;
     private final SessionBookingRepository sessionBookingRepository;
     private final EventAttendeeRepository eventAttendeeRepository;
@@ -153,92 +148,74 @@ public class PaymentService {
             item.setReferenceId(itemDto.getReferenceId());
             item.setQuantity(itemDto.getQuantity());
 
-            if (itemDto.getItemType() == PurchaseItemType.EVENTO) {
-                // Primero intentamos buscar como EventOccurrence (para reservas)
-                EventOccurrence occurrence = eventOccurrenceRepository.findById(itemDto.getReferenceId()).orElse(null);
-                if (occurrence != null) {
-                    Event event = occurrence.getEvent();
-                    item.setUnitPrice(event.getPriceFrom() != null ? event.getPriceFrom() : BigDecimal.ZERO);
-                    item.setDescription("Entrada para evento: " + event.getTitle());
-                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "PEN");
-                } else {
-                    // Fallback directo a Event
-                    Event event = eventRepository.findById(itemDto.getReferenceId())
-                            .orElseThrow(() -> new ResourceNotFoundException("No se encontró el evento u ocurrencia con ID: " + itemDto.getReferenceId()));
-                    item.setUnitPrice(event.getPriceFrom() != null ? event.getPriceFrom() : BigDecimal.ZERO);
-                    item.setDescription("Entrada para evento: " + event.getTitle());
-                    order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "PEN");
-                }
-            } else if (itemDto.getItemType() == PurchaseItemType.SESION) {
-                OneToOneService service = oneToOneServiceRepository.findById(itemDto.getReferenceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("No se encontró la sesión 1:1 con ID: " + itemDto.getReferenceId()));
-                item.setUnitPrice(service.getPrice() != null ? service.getPrice() : BigDecimal.ZERO);
-                item.setDescription("Sesión 1:1: " + service.getTitle());
-                order.setCurrency(service.getCurrency() != null ? service.getCurrency() : "PEN");
-            } else {
-                throw new BusinessLogicException("Tipo de ítem no válido: " + itemDto.getItemType());
+            // Las citas 1 a 1 no se compran aquí: su orden se abre cuando el profesional acepta la solicitud.
+            if (itemDto.getItemType() != PurchaseItemType.EVENTO) {
+                throw new BusinessLogicException("Para una sesión 1 a 1 primero solicita la cita al profesional.");
             }
-
+            if (itemDto.getAttendees() != null && itemDto.getAttendees().size() > itemDto.getQuantity()) {
+                throw new BusinessLogicException("No puede haber más asistentes que plazas.");
+            }
+            EventOccurrence occurrence = eventOccurrenceRepository.findById(itemDto.getReferenceId())
+                    .orElseThrow(() -> new ResourceNotFoundException("No se encontró la fecha del evento con ID: " + itemDto.getReferenceId()));
+            Event event = occurrence.getEvent();
+            item.setUnitPrice(event.getPriceFrom() != null ? event.getPriceFrom() : BigDecimal.ZERO);
+            item.setDescription("Entrada para evento: " + event.getTitle());
+            order.setCurrency(event.getCurrency() != null ? event.getCurrency() : "PEN");
             item.setTotalAmount(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
             item = purchaseOrderItemRepository.save(item);
 
-            if (item.getItemType() == PurchaseItemType.EVENTO) {
-                EventOccurrence occurrence = eventOccurrenceRepository.findById(item.getReferenceId()).orElse(null);
-                if (occurrence != null) {
-                    if (occurrence.getEvent().getStatus() != EventStatus.PUBLICADO
-                            || occurrence.getStatus() != EventOccurrenceStatus.PROGRAMADA
-                            || !occurrence.getStartsAt().isAfter(Instant.now())) {
-                        throw new BusinessLogicException("Esta fecha ya no está disponible para reservar.");
-                    }
-                    if (eventBookingRepository.existsByCustomerIdAndOccurrenceIdAndStatusIn(customer.getId(), occurrence.getId(), ACTIVE)) {
-                        throw new BookingConflictException("Ya tienes una reserva activa para esta fecha.");
-                    }
-                    if (occurrence.getReservedSpots() + item.getQuantity() > occurrence.getCapacity()) {
-                        throw new BusinessLogicException("No hay suficientes plazas disponibles para la sesión elegida.");
-                    }
-                    occurrence.setReservedSpots(occurrence.getReservedSpots() + item.getQuantity());
-                    eventOccurrenceRepository.save(occurrence);
+            if (occurrence.getEvent().getStatus() != EventStatus.PUBLICADO
+                    || occurrence.getStatus() != EventOccurrenceStatus.PROGRAMADA
+                    || !occurrence.getStartsAt().isAfter(Instant.now())) {
+                throw new BusinessLogicException("Esta fecha ya no está disponible para reservar.");
+            }
+            if (eventBookingRepository.existsByCustomerIdAndOccurrenceIdAndStatusIn(customer.getId(), occurrence.getId(), ACTIVE)) {
+                throw new BookingConflictException("Ya tienes una reserva activa para esta fecha.");
+            }
+            if (occurrence.getReservedSpots() + item.getQuantity() > occurrence.getCapacity()) {
+                throw new BusinessLogicException("No hay suficientes plazas disponibles para la sesión elegida.");
+            }
+            occurrence.setReservedSpots(occurrence.getReservedSpots() + item.getQuantity());
+            eventOccurrenceRepository.save(occurrence);
 
-                    EventBooking booking = new EventBooking();
-                    booking.setCode("BKG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-                    booking.setOrderItem(item);
-                    booking.setCustomer(customer);
-                    booking.setOccurrence(occurrence);
-                    booking.setQuantity(item.getQuantity());
-                    booking.setUnitPrice(item.getUnitPrice());
-                    booking.setTotalAmount(item.getTotalAmount());
-                    booking.setCurrency(order.getCurrency());
-                    booking.setStatus(BookingStatus.PENDIENTE);
-                    booking.setCreatedAt(Instant.now());
-                    // Sin respuesta del profesional, la plaza se retiene hasta que empiece el evento.
-                    booking.setExpiresAt(occurrence.getStartsAt());
-                    eventBookingRepository.save(booking);
-                    notificationService.notifyCustomer(booking, NotificationType.SOLICITUD_ENVIADA);
-                    notificationService.notifyProfessional(booking, NotificationType.NUEVA_SOLICITUD);
+            EventBooking booking = new EventBooking();
+            booking.setCode("BKG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+            booking.setOrderItem(item);
+            booking.setCustomer(customer);
+            booking.setOccurrence(occurrence);
+            booking.setQuantity(item.getQuantity());
+            booking.setUnitPrice(item.getUnitPrice());
+            booking.setTotalAmount(item.getTotalAmount());
+            booking.setCurrency(order.getCurrency());
+            booking.setStatus(BookingStatus.PENDIENTE);
+            booking.setCreatedAt(Instant.now());
+            // Sin respuesta del profesional, la plaza se retiene hasta que empiece el evento.
+            booking.setExpiresAt(occurrence.getStartsAt());
+            eventBookingRepository.save(booking);
+            notificationService.notifyCustomer(booking, NotificationType.SOLICITUD_ENVIADA);
+            notificationService.notifyProfessional(booking, NotificationType.NUEVA_SOLICITUD);
 
-                    if (itemDto.getAttendees() != null && !itemDto.getAttendees().isEmpty()) {
-                        for (com.hean.consigueventas.oonabe.payment.dto.AttendeeDto attendeeDto : itemDto.getAttendees()) {
-                            EventAttendee attendee = new EventAttendee();
-                            attendee.setEventBooking(booking);
-                            attendee.setAttendeeName(attendeeDto.getName() + " " + (attendeeDto.getLastName() != null ? attendeeDto.getLastName() : ""));
-                            attendee.setAttendeeEmail(attendeeDto.getEmail());
-                            attendee.setAttendanceStatus(AttendanceStatus.PENDIENTE);
-                            attendee.setRegisteredBy(customer.getUser());
-                            attendee.setRegisteredAt(Instant.now());
-                            eventAttendeeRepository.save(attendee);
-                        }
-                    } else {
-                        EventAttendee attendee = new EventAttendee();
-                        attendee.setEventBooking(booking);
-                        attendee.setAttendeeName(customer.getFirstNames() + " " + customer.getLastNames());
-                        attendee.setAttendeeEmail(customer.getUser().getEmail());
-                        attendee.setAttendeePhone(customer.getPhone());
-                        attendee.setAttendanceStatus(AttendanceStatus.PENDIENTE);
-                        attendee.setRegisteredBy(customer.getUser());
-                        attendee.setRegisteredAt(Instant.now());
-                        eventAttendeeRepository.save(attendee);
-                    }
+            if (itemDto.getAttendees() != null && !itemDto.getAttendees().isEmpty()) {
+                for (com.hean.consigueventas.oonabe.payment.dto.AttendeeDto attendeeDto : itemDto.getAttendees()) {
+                    EventAttendee attendee = new EventAttendee();
+                    attendee.setEventBooking(booking);
+                    attendee.setAttendeeName(attendeeDto.getName() + " " + (attendeeDto.getLastName() != null ? attendeeDto.getLastName() : ""));
+                    attendee.setAttendeeEmail(attendeeDto.getEmail());
+                    attendee.setAttendanceStatus(AttendanceStatus.PENDIENTE);
+                    attendee.setRegisteredBy(customer.getUser());
+                    attendee.setRegisteredAt(Instant.now());
+                    eventAttendeeRepository.save(attendee);
                 }
+            } else {
+                EventAttendee attendee = new EventAttendee();
+                attendee.setEventBooking(booking);
+                attendee.setAttendeeName(customer.getFirstNames() + " " + customer.getLastNames());
+                attendee.setAttendeeEmail(customer.getUser().getEmail());
+                attendee.setAttendeePhone(customer.getPhone());
+                attendee.setAttendanceStatus(AttendanceStatus.PENDIENTE);
+                attendee.setRegisteredBy(customer.getUser());
+                attendee.setRegisteredAt(Instant.now());
+                eventAttendeeRepository.save(attendee);
             }
 
             totalSubtotal = totalSubtotal.add(item.getTotalAmount());

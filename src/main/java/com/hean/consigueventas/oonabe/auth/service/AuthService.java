@@ -184,6 +184,7 @@ public class AuthService {
         return refreshTokenService.findByToken(requestRefreshToken)
                 .map(refreshTokenService::verifyExpiration)
                 .map(RefreshToken::getUser)
+                .filter(User::isActive)
                 .map(user -> {
                     String token = jwtUtils.generateTokenFromUsername(user.getUsername());
                     Set<String> roles = user.getRoles().stream()

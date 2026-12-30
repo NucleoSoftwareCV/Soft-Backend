@@ -97,6 +97,7 @@ public class SpecialistProfileService {
 
         SpecialistProfile profile =
                 specialistProfileMapper.toEntity(request);
+        profile.setWebsite(requireWebAddress(cleanOptionalText(request.website())));
 
         profile.setUser(user);
         profile.setSlug(generateUniqueSlug(request.publicName()));
@@ -206,6 +207,7 @@ public class SpecialistProfileService {
                 request,
                 profile
         );
+        profile.setWebsite(requireWebAddress(cleanOptionalText(request.website())));
 
         profile.setProfileCategory(
                 validateProfileCategory(request.profileCategory())
@@ -320,7 +322,7 @@ public class SpecialistProfileService {
 
         if (request.website() != null) {
             profile.setWebsite(
-                    cleanOptionalText(request.website())
+                    requireWebAddress(cleanOptionalText(request.website()))
             );
         }
 
@@ -648,7 +650,7 @@ public class SpecialistProfileService {
 
         socialLink.setSpecialistProfile(profile);
         socialLink.setPlatform(platform);
-        socialLink.setProfileUrl(request.profileUrl().trim());
+        socialLink.setProfileUrl(requireWebAddress(request.profileUrl().trim()));
 
         ProfessionalSocialLink savedSocialLink =
                 socialLinkRepository.save(socialLink);
@@ -1197,6 +1199,20 @@ public class SpecialistProfileService {
         }
 
         return value.trim();
+    }
+
+    /** Solo direcciones web; si falta el protocolo ("www.ejemplo.com") se completa con https. */
+    private static String requireWebAddress(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        String address = value.contains(":") ? value : "https://" + value;
+        if (!address.matches("(?i)https?://\\S+")) {
+            throw new IllegalArgumentException("El enlace debe empezar con https:// o http://");
+        }
+
+        return address;
     }
 
     private String cleanOptionalText(String value) {

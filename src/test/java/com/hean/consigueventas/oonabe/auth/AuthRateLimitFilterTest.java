@@ -47,6 +47,25 @@ class AuthRateLimitFilterTest {
         assertThat(execute(filter, "/api/auth/login", "1.1.1.1").getStatus()).isEqualTo(429);
     }
 
+    @org.junit.jupiter.api.Test
+    void countsTheSameRouteTogetherHoweverItIsWritten() throws Exception {
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(2, 60_000, List.of());
+
+        assertThat(execute(filter, "/api/auth/login").getStatus()).isEqualTo(200);
+        assertThat(execute(filter, "/api/auth/%6cogin").getStatus()).isEqualTo(200);
+        assertThat(execute(filter, "/api/auth/l%6Fgin").getStatus()).isEqualTo(429);
+    }
+
+    @org.junit.jupiter.api.Test
+    void limitsTheContactFormButNotTheRestOfTheApi() throws Exception {
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(1, 60_000, List.of());
+
+        assertThat(execute(filter, "/api/contact/email").getStatus()).isEqualTo(200);
+        assertThat(execute(filter, "/api/contact/email").getStatus()).isEqualTo(429);
+        assertThat(execute(filter, "/api/v1/payments/checkout/orders").getStatus()).isEqualTo(200);
+        assertThat(execute(filter, "/api/v1/payments/checkout/orders").getStatus()).isEqualTo(200);
+    }
+
     private MockHttpServletResponse execute(AuthRateLimitFilter filter, String path)
             throws Exception {
         return execute(filter, path, null);

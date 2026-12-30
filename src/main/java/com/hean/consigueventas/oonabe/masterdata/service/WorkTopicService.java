@@ -1,5 +1,6 @@
 package com.hean.consigueventas.oonabe.masterdata.service;
 
+import com.hean.consigueventas.oonabe.common.exception.ResourceNotFoundException;
 import com.hean.consigueventas.oonabe.masterdata.dto.Admin.WorkTopicAdminDTO;
 import com.hean.consigueventas.oonabe.masterdata.dto.User.WorkTopicPublicDTO;
 import com.hean.consigueventas.oonabe.masterdata.entity.WorkTopic;
@@ -59,7 +60,7 @@ public class WorkTopicService {
         WorkTopic workTopic = workTopicRepository
                 .findByNameIgnoreCaseAndActiveTrue(normalizedName)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Tema de trabajo activo no encontrado con nombre: "
                                         + normalizedName
                         )
@@ -102,7 +103,7 @@ public class WorkTopicService {
     ) {
         WorkTopic existingWorkTopic = workTopicRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Tema de trabajo no encontrado con ID: " + id
                         )
                 );
@@ -138,7 +139,7 @@ public class WorkTopicService {
 
         WorkTopic workTopic = workTopicRepository.findById(id)
                 .orElseThrow(() ->
-                        new RuntimeException(
+                        new ResourceNotFoundException(
                                 "Tema de trabajo no encontrado con ID: " + id
                         )
                 );

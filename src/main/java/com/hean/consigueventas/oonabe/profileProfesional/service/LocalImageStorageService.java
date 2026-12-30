@@ -5,7 +5,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -25,6 +28,8 @@ public class LocalImageStorageService {
     public static final int BANNER_HEIGHT = 256;
     public static final int COVER_WIDTH = 1200;
     public static final int COVER_HEIGHT = 900;
+
+    private static final long MAX_PIXELS = 50_000_000;
 
     private static final Set<String> ALLOWED_EXTENSIONS =
             Set.of("jpg", "jpeg", "png");
@@ -247,36 +252,63 @@ public class LocalImageStorageService {
             );
         }
 
-        try {
-            BufferedImage image = ImageIO.read(file.getInputStream());
-
-            if (image == null) {
+        try (ImageInputStream input = ImageIO.createImageInputStream(file.getInputStream())) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
                 throw new IllegalArgumentException(
                         "No se pudo leer la imagen."
                 );
             }
 
-            if (
-                    expectedWidth != null
-                            && expectedHeight != null
-                            && (image.getWidth() != expectedWidth
-                            || image.getHeight() != expectedHeight)
-            ) {
-                throw new IllegalArgumentException(
-                        "La imagen debe tener medidas exactas de "
-                                + expectedWidth
-                                + "x"
-                                + expectedHeight
-                                + " píxeles."
-                );
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                validateDecodedImage(reader, expectedWidth, expectedHeight);
+            } finally {
+                reader.dispose();
             }
-
         } catch (IOException exception) {
             throw new IllegalArgumentException(
                     "No se pudo validar la imagen.",
                     exception
             );
         }
+    }
+
+    /** Comprueba las medidas antes de cargar la imagen en memoria. */
+    private void validateDecodedImage(
+            ImageReader reader,
+            Integer expectedWidth,
+            Integer expectedHeight
+    ) throws IOException {
+        int width = reader.getWidth(0);
+        int height = reader.getHeight(0);
+
+        if ((long) width * height > MAX_PIXELS) {
+            throw new IllegalArgumentException(
+                    "La imagen es demasiado grande. El máximo es de 50 megapíxeles."
+            );
+        }
+
+        if (
+                expectedWidth != null
+                        && expectedHeight != null
+                        && (width != expectedWidth || height != expectedHeight)
+        ) {
+            throw new IllegalArgumentException(
+                    "La imagen debe tener medidas exactas de "
+                            + expectedWidth
+                            + "x"
+                            + expectedHeight
+                            + " píxeles."
+            );
+        }
+
+        // Se lee reducida: basta para comprobar que el contenido es una imagen.
+        int step = Math.max(1, Math.max(width, height) / 1000);
+        ImageReadParam reduced = reader.getDefaultReadParam();
+        reduced.setSourceSubsampling(step, step, 0, 0);
+        reader.read(0, reduced);
     }
 
     private boolean isWebpName(MultipartFile file) {

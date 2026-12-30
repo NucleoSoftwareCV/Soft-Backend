@@ -45,6 +45,28 @@ class LocalImageStorageServiceTest {
     }
 
     @Test
+    void rejectsAnImageThatDeclaresAHugeSizeWithoutDecodingIt() throws Exception {
+        LocalImageStorageService service = new LocalImageStorageService(
+                storageDirectory.toString(),
+                "/images/profile-images"
+        );
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", png);
+        byte[] huge = png.toByteArray();
+        // Ancho y alto del encabezado PNG (IHDR) y su suma de comprobacion.
+        java.nio.ByteBuffer header = java.nio.ByteBuffer.wrap(huge);
+        header.putInt(16, 12_000).putInt(20, 12_000);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(huge, 12, 17);
+        header.putInt(29, (int) crc.getValue());
+
+        assertThatThrownBy(() -> service.saveGalleryImage(
+                new MockMultipartFile("file", "enorme.png", "image/png", huge), 9L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("demasiado grande");
+    }
+
+    @Test
     void savesCampaignImageWithoutDimensionRestriction() throws Exception {
         LocalImageStorageService service = new LocalImageStorageService(
                 storageDirectory.toString(),
